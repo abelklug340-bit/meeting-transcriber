@@ -4,6 +4,7 @@ MEETINGDESK_DB           path to Meetily's database (default: Meetily's standard
 MEETINGDESK_EXPORT_DIR   folder for exports and saved notes, e.g. a shared drive folder
 MEETINGDESK_CORRECTIONS  text file of 'wrong => right' fixes
 MEETINGDESK_TEMPLATES    folder of extra or replacement note templates (*.md)
+MEETINGDESK_ME           your name, shown instead of "You" on what your microphone picked up
 """
 from __future__ import annotations
 
@@ -33,7 +34,8 @@ class Config:
                    _path("MEETINGDESK_CORRECTIONS"), _path("MEETINGDESK_TEMPLATES"))
 
     def store(self) -> Store:
-        return Store(self.db_path, Corrections.load(self.corrections_path))
+        return Store(self.db_path, Corrections.load(self.corrections_path),
+                     os.environ.get("MEETINGDESK_ME", "").strip() or None)
 
     def require_export_dir(self) -> Path:
         if not self.export_dir:

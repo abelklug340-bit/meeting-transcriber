@@ -1,8 +1,8 @@
 # Meeting transcriber
 
 A free-to-run, local meeting transcriber for the team, built as a fork of
-[Meetily](https://github.com/Zackriya-Solutions/meetily) (MIT). The full plan
-is in `PLAN.md`.
+[Meetily](https://github.com/Zackriya-Solutions/meetily) (MIT, see `LICENSE.md`;
+upstream's own README is kept as `UPSTREAM_README.md`). The full plan is in `PLAN.md`.
 
 Status:
 
@@ -10,7 +10,61 @@ Status:
 |---|---|
 | `eval/` accuracy scoring tool | Built and tested |
 | `companion/` search, exports, note templates, Claude connector | Built and tested against Meetily's database schema; not yet run against a live Meetily install |
-| Recorder fork (two-channel audio, speaker names, consent step) | Not started; needs Mac and Windows builds |
+| Recorder (`frontend/`, `llama-helper/`): Meetily fork with You/Them labels and a consent step | Code compiles and type-checks; **not yet run on a Mac or Windows machine** |
+
+## The recorder (MeetingDesk)
+
+The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with these changes:
+
+- **You / Them labels.** Your microphone and the call's audio are transcribed
+  separately, so every line is tagged with who said it. Labels appear in the
+  app, in copied transcripts, in the text sent for AI summaries, and in the companion.
+- **Consent step.** Every recording start shows a dialog with a notice to paste
+  into the meeting chat and a box to confirm everyone knows. Without the
+  confirmation nothing is recorded. Each confirmation is logged on the laptop.
+- **No updates from upstream.** The auto-updater is off; otherwise it would
+  replace this app with stock Meetily.
+- **Analytics locked off.** Upstream's usage analytics are opt-in; here they
+  cannot be switched on at all.
+- **Own name and data folder** (`MeetingDesk`, `com.meetingdesk.recorder`), so
+  it installs alongside stock Meetily without touching its data.
+
+Known limits:
+
+- "Them" is everyone on the other side as one speaker. Telling remote people
+  apart is not built yet.
+- On laptop speakers (no headphones) the microphone also hears the other side.
+  The companion removes those duplicate lines when reading; the app's own view
+  still shows them. Headphones avoid it entirely.
+- Imported recordings have no You/Them labels, because an imported file is a
+  single mixed track.
+
+### Installers
+
+Pushing a version tag builds the installers on GitHub Actions:
+
+```bash
+git tag v0.5.0-team.1
+```
+
+```bash
+git push origin v0.5.0-team.1
+```
+
+The Mac (`.dmg`, Apple Silicon) and Windows (`.msi`, `.exe`) installers appear
+under the run's Artifacts on the repository's Actions tab, kept for 30 days.
+
+The installers are **unsigned**, because signing certificates cost money
+(Apple about $99 a year; Windows certificates more):
+
+- Mac: after dragging the app to Applications, run
+  `xattr -cr /Applications/MeetingDesk.app` once in Terminal, then open it.
+- Windows: on the SmartScreen warning choose "More info", then "Run anyway".
+
+Build minutes: this is a private repository, so builds use the account's
+GitHub Actions allowance, and Mac minutes count ten times. A full Mac plus
+Windows build can use several hundred of the 2,000 free monthly minutes.
+Public repositories build for free.
 
 ## Use it today: stock Meetily plus the companion
 
@@ -21,6 +75,7 @@ Meetily's database (read-only, it cannot damage recordings) and adds:
 - a corrections list for names and terms the transcriber gets wrong
 - exports of every meeting to a shared folder as markdown and JSON
 - note templates (`sales-call`, `internal`, `client-review`) you can edit or add to
+- removal of duplicate lines caused by the other side echoing through laptop speakers
 - a connector so Claude can find a meeting, write notes from a template with
   timestamps, save them to the shared folder, and update your CRM through the
   connectors Claude already has
@@ -30,7 +85,9 @@ transcription, search and exports stay local.
 
 ### Set up on each laptop
 
-1. Install [Meetily](https://github.com/Zackriya-Solutions/meetily/releases) and record one meeting.
+1. Install the MeetingDesk recorder from this repository's builds (or stock
+   [Meetily](https://github.com/Zackriya-Solutions/meetily/releases)) and record one meeting.
+   The companion uses the recorder's database if there is one, otherwise Meetily's.
 2. Install [uv](https://docs.astral.sh/uv/getting-started/installation/).
 3. Copy `companion/corrections.example.txt` to `corrections.txt` and add your fixes.
 4. Check it finds everything (use this project's real path):
@@ -60,8 +117,9 @@ Then ask Claude things like "write up my last call with the sales-call
 template and save it" or "what did Acme say about pricing this month?".
 
 Other commands: `meetingdesk list`, `search "words"`, `show <id>`, `export`.
-Optional settings: `MEETINGDESK_DB` (database location, if Meetily's is not in
-the standard place) and `MEETINGDESK_TEMPLATES` (a folder of your own `*.md`
+Optional settings: `MEETINGDESK_ME` (your name, shown instead of "You"),
+`MEETINGDESK_DB` (database location, if it is not in the standard place) and
+`MEETINGDESK_TEMPLATES` (a folder of your own `*.md`
 templates; a file with a built-in name replaces that template).
 
 Tests: `cd companion && uv venv && uv pip install -e . && .venv/bin/python -m unittest discover -s tests`
@@ -120,13 +178,13 @@ python3 -m unittest discover -s tests
 
 - Licence is MIT. Desktop app in Tauri (Rust) with a Next.js front end; macOS and Windows.
 - Local transcription with Parakeet TDT 0.6B v3 (an 8-bit compressed build) and Whisper.
-- Mic and system audio are captured separately but **mixed into one stream
-  before transcription and saving**. Phase 1's two-channel work means changing
-  `frontend/src-tauri/src/audio/pipeline.rs`, not adding capture from scratch.
+- Upstream captures mic and system audio separately but mixes them into one
+  stream before transcription. The fork runs voice detection on each channel
+  instead (`frontend/src-tauri/src/audio/pipeline.rs`); the saved audio file is still the mix.
 - The database already has a `speaker` column meant to hold `mic` or `system`.
 - Speaker identification, MCP, custom summary workflows and team features are
   in the paid Meetily PRO, not in this code. Those are what we build.
-- The app sends usage analytics to PostHog (`src/analytics`). Remove or
-  disable this in the fork.
+- Usage analytics (PostHog, `src/analytics`) are opt-in and off by default.
+  The fork locks them off.
 - The compressed Parakeet build may be less accurate than the full model
   behind the published benchmark numbers. Phase 0 measures what it actually does.

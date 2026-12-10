@@ -105,9 +105,9 @@ class StoreTests(Base):
 
     def test_transcript_applies_corrections_and_labels(self):
         text = self.store.transcript_text("meeting-aaaa1111")
-        self.assertIn("[00:02] mic: Thanks for joining, the Aetna plan is 25 dollars.", text)
-        self.assertIn("[00:07] system: Great. And what about Mutual of Omaha?", text)
-        self.assertIn("[1:02:05] mic:", text)
+        self.assertIn("[00:02] You: Thanks for joining, the Aetna plan is 25 dollars.", text)
+        self.assertIn("[00:07] Them: Great. And what about Mutual of Omaha?", text)
+        self.assertIn("[1:02:05] You:", text)
 
     def test_time_window(self):
         self.assertEqual(len(self.store.segments("meeting-aaaa1111", start=3000)), 1)
@@ -132,6 +132,38 @@ class StoreTests(Base):
     def test_missing_database_gives_clear_error(self):
         with self.assertRaises(FileNotFoundError):
             Store(self.root / "nope.sqlite").list_meetings()
+
+
+class SpeakerTests(Base):
+    def add(self, text, start, end, speaker, mid="meeting-bbbb2222"):
+        conn = sqlite3.connect(self.db)
+        conn.execute(
+            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, "
+            "audio_end_time, duration, speaker) VALUES (?,?,?,?,?,?,?,?)",
+            (f"x{start}{speaker}", mid, text, "10:00:00", start, end, end - start, speaker))
+        conn.commit()
+        conn.close()
+
+    def test_echo_of_the_other_side_is_dropped_but_crosstalk_kept(self):
+        self.add("So the premium would be two hundred a month for the family plan", 20.0, 25.0, "system")
+        self.add("the premium would be two hundred a month for the family", 20.4, 25.2, "mic")  # echo
+        self.add("Sorry, can you repeat the deductible first", 22.0, 24.0, "mic")  # real interruption
+        self.add("the premium would be two hundred a month for the family plan", 300.0, 305.0, "mic")  # later
+        texts = [(s.speaker, s.text) for s in self.store.segments("meeting-b") if s.start and s.start >= 20]
+        self.assertEqual(texts, [
+            ("Them", "So the premium would be two hundred a month for the family plan"),
+            ("You", "Sorry, can you repeat the deductible first"),
+            ("You", "the premium would be two hundred a month for the family plan"),
+        ])
+
+    def test_short_replies_are_never_treated_as_echo(self):
+        self.add("Does that work for you? Yes or no", 20.0, 23.0, "system")
+        self.add("Yes", 22.5, 23.0, "mic")
+        self.assertIn("Yes", [s.text for s in self.store.segments("meeting-b")])
+
+    def test_own_name_replaces_you(self):
+        store = Store(self.db, my_name="Dana")
+        self.assertIn("[00:02] Dana:", store.transcript_text("meeting-a"))
 
 
 class LegacySchemaTests(Base):
@@ -171,7 +203,7 @@ class ExportTests(Base):
                          ["meeting.json", "my-notes.md", "summary.md", "transcript.md"])
         self.assertEqual(len(written), 6)  # 4 for Acme, 2 for standup, none for the empty one
         data = json.loads((folder / "meeting.json").read_text())
-        self.assertEqual(data["segments"][0]["speaker"], "mic")
+        self.assertEqual(data["segments"][0]["speaker"], "You")
         self.assertIn("Aetna", (folder / "transcript.md").read_text())
         self.assertEqual(exporter.export_all(self.store, self.out), [])
 
@@ -250,7 +282,7 @@ class McpServerTests(Base):
         self.assertFalse(found.is_error)
         self.assertIn("meeting-aaaa1111", self.text(found))
         _, transcript = self.call("get_transcript", meeting_id="meeting-a")
-        self.assertIn("[00:02] mic: Thanks for joining, the Aetna plan", self.text(transcript))
+        self.assertIn("[00:02] You: Thanks for joining, the Aetna plan", self.text(transcript))
         _, template = self.call("get_template", name="sales-call")
         self.assertIn("## Next step", self.text(template))
         _, saved = self.call("save_notes", meeting_id="meeting-a", name="sales-call",

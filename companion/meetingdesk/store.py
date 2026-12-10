@@ -14,12 +14,17 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-APP_ID = "com.meetily.ai"
+# The team's recorder (this project's fork) first, then stock Meetily.
+APP_IDS = ("com.meetingdesk.recorder", "com.meetily.ai")
 DB_NAME = "meeting_minutes.sqlite"
+SPEAKER_NAMES = {"mic": "You", "system": "Them"}
 
 
 def default_db_path() -> Path:
-    """Where the Meetily desktop app keeps its database on this operating system."""
+    """Where the recorder keeps its database on this operating system.
+
+    Uses the team recorder's database when it exists, otherwise stock Meetily's.
+    """
     home = Path.home()
     if sys.platform == "darwin":
         base = home / "Library" / "Application Support"
@@ -27,7 +32,39 @@ def default_db_path() -> Path:
         base = Path(os.environ.get("APPDATA", home / "AppData" / "Roaming"))
     else:
         base = Path(os.environ.get("XDG_DATA_HOME", home / ".local" / "share"))
-    return base / APP_ID / DB_NAME
+    candidates = [base / app_id / DB_NAME for app_id in APP_IDS]
+    return next((path for path in candidates if path.is_file()), candidates[0])
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[\w']+", text.lower())
+
+
+def is_echo(mic: "Segment", others: list["Segment"], slack: float = 2.0, threshold: float = 0.7) -> bool:
+    """True when a microphone segment is just the other side's voice picked up
+    from the laptop speakers: it overlaps system audio in time and most of its
+    words appear there. Genuine crosstalk has different words and is kept."""
+    if mic.start is None or mic.end is None:
+        return False
+    words = _words(mic.text)
+    if len(words) < 3:
+        return False
+    nearby: dict[str, int] = {}
+    for seg in others:
+        if seg.start is None or seg.end is None:
+            continue
+        if seg.end < mic.start - slack or seg.start > mic.end + slack:
+            continue
+        for word in _words(seg.text):
+            nearby[word] = nearby.get(word, 0) + 1
+    if not nearby:
+        return False
+    matched = 0
+    for word in words:
+        if nearby.get(word, 0) > 0:
+            nearby[word] -= 1
+            matched += 1
+    return matched / len(words) >= threshold
 
 
 def format_time(seconds: float | None) -> str:
@@ -105,9 +142,13 @@ class MeetingNotFound(LookupError):
 
 
 class Store:
-    def __init__(self, db_path: Path | str | None = None, corrections: Corrections | None = None):
+    def __init__(self, db_path: Path | str | None = None, corrections: Corrections | None = None,
+                 my_name: str | None = None):
         self.db_path = Path(db_path) if db_path else default_db_path()
         self.corrections = corrections or Corrections()
+        self.speaker_names = dict(SPEAKER_NAMES)
+        if my_name:
+            self.speaker_names["mic"] = my_name
 
     @contextmanager
     def _connect(self):
@@ -189,7 +230,9 @@ class Store:
 
     def segments(self, meeting_id: str, start: float | None = None,
                  end: float | None = None) -> list[Segment]:
-        """Transcript segments in spoken order, optionally limited to a time window in seconds."""
+        """Transcript segments in spoken order, optionally limited to a time window in seconds.
+
+        Speakers come back as names ("You"/"Them"); echoed microphone segments are dropped."""
         full_id = self.resolve_id(meeting_id)
         with self._connect() as conn:
             cols = self._columns(conn, "transcripts")
@@ -200,14 +243,20 @@ class Store:
                 f"SELECT transcript, timestamp, {s} AS s, {e} AS e, {speaker} AS speaker "
                 "FROM transcripts WHERE meeting_id = ? ORDER BY (s IS NULL), s, timestamp, rowid",
                 (full_id,)).fetchall()
+        everything = [Segment(r["s"], r["e"], r["speaker"],
+                              self.corrections.apply(r["transcript"].strip()), r["timestamp"])
+                      for r in rows]
+        system = [seg for seg in everything if seg.speaker == "system"]
         result = []
-        for r in rows:
-            if start is not None and r["e"] is not None and r["e"] < start:
+        for seg in everything:
+            if seg.speaker == "mic" and is_echo(seg, system):
+                continue  # the other side's voice re-recorded through the speakers
+            if start is not None and seg.end is not None and seg.end < start:
                 continue
-            if end is not None and r["s"] is not None and r["s"] > end:
+            if end is not None and seg.start is not None and seg.start > end:
                 continue
-            result.append(Segment(r["s"], r["e"], r["speaker"],
-                                  self.corrections.apply(r["transcript"].strip()), r["timestamp"]))
+            seg.speaker = self.speaker_names.get(seg.speaker, seg.speaker)
+            result.append(seg)
         return result
 
     def transcript_text(self, meeting_id: str, start: float | None = None,
