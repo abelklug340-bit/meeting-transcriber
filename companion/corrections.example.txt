@@ -1,0 +1,6 @@
+# Words the transcriber keeps getting wrong, one fix per line:  wrong => right
+# Matching ignores capital letters and only replaces whole words.
+# Fixes are applied when reading; the original transcript is never changed.
+# Examples (delete and add your own):
+# Etna => Aetna
+# mutual of omaha => Mutual of Omaha

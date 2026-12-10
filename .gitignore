@@ -1,0 +1,9 @@
+__pycache__/
+eval/results.csv
+eval/reference/*
+eval/hypotheses/*
+!eval/reference/.gitkeep
+!eval/hypotheses/.gitkeep
+.venv/
+*.egg-info/
+build/

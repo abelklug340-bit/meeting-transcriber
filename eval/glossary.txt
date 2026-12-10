@@ -1,0 +1,3 @@
+# One term per line: the names and words a transcript must get right.
+# People on your team, client and company names, products, carriers, jargon.
+# Lines starting with # are ignored. Delete these examples and add your own.
