@@ -1,0 +1,42 @@
+{
+  "name": "Client review",
+  "description": "Client sentiment, what is and isn't working, requests, renewal signals and commitments.",
+  "sections": [
+    {
+      "title": "Client sentiment",
+      "instruction": "How the client feels about the relationship, with the evidence from the transcript. After each point, cite where it was said as [mm:ss].",
+      "format": "paragraph"
+    },
+    {
+      "title": "What is working",
+      "instruction": "What the client said is going well. After each point, cite where it was said as [mm:ss].",
+      "format": "list"
+    },
+    {
+      "title": "What is not working",
+      "instruction": "Problems raised, how serious the client considered each, and our response. After each point, cite where it was said as [mm:ss].",
+      "format": "list"
+    },
+    {
+      "title": "Changes requested",
+      "instruction": "Each change the client asked for. Copy numbers and dates exactly. After each point, cite where it was said as [mm:ss].",
+      "format": "list"
+    },
+    {
+      "title": "Renewal or expansion signals",
+      "instruction": "Anything pointing toward growth, risk or a competitor. Write 'None raised' if nothing was said. After each point, cite where it was said as [mm:ss].",
+      "format": "list"
+    },
+    {
+      "title": "Commitments",
+      "instruction": "What we promised and what they promised, each with a date. After each point, cite where it was said as [mm:ss].",
+      "format": "list",
+      "item_format": "| **Who** | **Commitment** | **By when** | **Time** |\n| --- | --- | --- | --- |"
+    },
+    {
+      "title": "Next review",
+      "instruction": "Date and agenda items already agreed. If none, say so.",
+      "format": "paragraph"
+    }
+  ]
+}

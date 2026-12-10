@@ -12,7 +12,7 @@ Status:
 | `companion/` search, exports, note templates, Claude connector | Built and tested against Meetily's database schema; not yet run against a live Meetily install |
 | Recorder (`frontend/`, `llama-helper/`): Meetily fork with You/Them labels and a consent step | Code compiles and type-checks; **not yet run on a Mac or Windows machine** |
 
-## The recorder (MeetingDesk)
+## The recorder (SpOken)
 
 The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with these changes:
 
@@ -26,8 +26,16 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   replace this app with stock Meetily.
 - **Analytics locked off.** Upstream's usage analytics are opt-in; here they
   cannot be switched on at all.
-- **Own name and data folder** (`MeetingDesk`, `com.meetingdesk.recorder`), so
-  it installs alongside stock Meetily without touching its data.
+- **Own name and data folder.** The app is called SpOken. Its internal ID stays
+  `com.meetingdesk.recorder`, so recordings made with the earlier MeetingDesk
+  build are still there, and it installs alongside stock Meetily.
+- **Own look.** SpOken icon, a frosted-glass style and its own accent colour.
+- **Our note templates.** Sales call (the default), Internal meeting and Client
+  review are built in (`frontend/src-tauri/templates/`). To add your own without
+  a rebuild, drop a `.json` file in the same format into the `SpOken/templates`
+  folder in your user data directory (macOS `~/Library/Application Support/`,
+  Windows `%APPDATA%`). In-app notes are written by the summary model chosen in
+  Settings.
 
 Known limits:
 
@@ -55,7 +63,7 @@ The installers are **unsigned**, because signing certificates cost money
 (Apple about $99 a year; Windows certificates more):
 
 - Mac: after dragging the app to Applications, run
-  `xattr -cr /Applications/MeetingDesk.app` once in Terminal, then open it.
+  `xattr -cr /Applications/SpOken.app` once in Terminal, then open it.
 - Windows: on the SmartScreen warning choose "More info", then "Run anyway".
 
 Build minutes: this is a private repository, so builds use the account's
@@ -82,7 +90,7 @@ transcription, search and exports stay local.
 
 ### Set up on each laptop
 
-1. Install the MeetingDesk recorder from this repository's builds (or stock
+1. Install the SpOken recorder from this repository's builds (or stock
    [Meetily](https://github.com/Zackriya-Solutions/meetily/releases)) and record one meeting.
    The companion uses the recorder's database if there is one, otherwise Meetily's.
 2. Install [uv](https://docs.astral.sh/uv/getting-started/installation/).

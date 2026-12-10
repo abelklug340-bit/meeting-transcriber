@@ -247,7 +247,7 @@ jobs:
         if: ${{ github.event.inputs.upload-artifacts != 'false' }}
         uses: actions/upload-artifact@v4
         with:
-          name: meetingdesk-macos-aarch64-${{ steps.build-profile.outputs.profile }}-${{ steps.get-version.outputs.version }}
+          name: spoken-macos-aarch64-${{ steps.build-profile.outputs.profile }}-${{ steps.get-version.outputs.version }}
           path: |
             target/aarch64-apple-darwin/${{ steps.build-profile.outputs.profile }}/bundle/dmg/*.dmg
             target/aarch64-apple-darwin/${{ steps.build-profile.outputs.profile }}/bundle/macos/*.app

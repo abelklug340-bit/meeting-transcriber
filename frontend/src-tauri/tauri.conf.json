@@ -1,6 +1,6 @@
 {
     "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-    "productName": "MeetingDesk",
+    "productName": "SpOken",
     "version": "0.5.0",
     "identifier": "com.meetingdesk.recorder",
     "build": {
@@ -12,7 +12,7 @@
     "app": {
         "windows": [
             {
-                "title": "meetily",
+                "title": "SpOken",
                 "width": 1100,
                 "height": 700,
                 "preventOverflow": true,
@@ -81,11 +81,10 @@
     },
     "bundle": {
         "active": true,
-        "shortDescription": "Privacy-first AI meeting note taker",
-        "longDescription": "Meetily Community Edition is a free, open-source AI meeting assistant. Record meetings, transcribe audio locally and create AI summaries using local models or a provider you choose. Your recordings and transcripts stay on your device.",
+        "shortDescription": "Private meeting transcription and notes",
+        "longDescription": "SpOken records your meetings, transcribes them on your own computer and writes notes in your team's format. Recordings and transcripts stay on your device. Built on Meetily (MIT licence).",
         "category": "Productivity",
-        "publisher": "Meetily",
-        "homepage": "https://meetily.ai",
+        "publisher": "SpOken",
         "targets": [
             "deb",
             "appimage",

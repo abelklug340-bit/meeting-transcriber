@@ -25,13 +25,13 @@ const Logo = React.forwardRef<HTMLButtonElement, LogoProps>(
               ref={ref}
               type="button"
               className="flex items-center justify-center mb-2 cursor-pointer bg-transparent border-none p-0 hover:opacity-80 transition-opacity"
-              aria-label="About Meetily"
+              aria-label="About SpOken"
             >
               {doodleSrc && doodleSrc !== failedSrc ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={doodleSrc}
-                  alt="Meetily"
+                  alt="SpOken"
                   width={40}
                   height={40}
                   className="w-10 h-10 object-contain"
@@ -40,7 +40,7 @@ const Logo = React.forwardRef<HTMLButtonElement, LogoProps>(
               ) : (
                 <Image
                   src="/logo-collapsed.png"
-                  alt="Meetily"
+                  alt="SpOken"
                   width={40}
                   height={40}
                   className="object-contain"
@@ -54,16 +54,17 @@ const Logo = React.forwardRef<HTMLButtonElement, LogoProps>(
             <button
               ref={ref}
               type="button"
-              className="w-full text-lg text-center border rounded-full bg-blue-50 border-white font-semibold text-gray-700 mb-2 block items-center cursor-pointer hover:opacity-80 transition-opacity focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-              aria-label="About Meetily"
+              className="w-full flex items-center justify-center gap-2 py-1.5 mb-2 rounded-2xl glass-tile text-lg font-semibold tracking-tight text-gray-800 cursor-pointer hover:opacity-80 transition-opacity focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              aria-label="About SpOken"
             >
-              <span>Meetily</span>
+              <Image src="/logo-collapsed.png" alt="" width={22} height={22} className="object-contain" />
+              <span>Sp<span className="brand-text">O</span>ken</span>
             </button>
           </DialogTrigger>
         )}
         <DialogContent>
           <VisuallyHidden>
-            <DialogTitle>About Meetily</DialogTitle>
+            <DialogTitle>About SpOken</DialogTitle>
           </VisuallyHidden>
           <About />
         </DialogContent>

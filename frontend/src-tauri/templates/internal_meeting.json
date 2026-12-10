@@ -1,0 +1,27 @@
+{
+  "name": "Internal meeting",
+  "description": "Decisions, action items with owners, open questions and the key discussion.",
+  "sections": [
+    {
+      "title": "Decisions",
+      "instruction": "Each decision made and who made it. Skip small talk. After each point, cite where it was said as [mm:ss].",
+      "format": "list"
+    },
+    {
+      "title": "Action items",
+      "instruction": "One row per task. Mark the owner 'unassigned' if nobody took it. After each point, cite where it was said as [mm:ss].",
+      "format": "list",
+      "item_format": "| **Owner** | **Task** | **Due** | **Time** |\n| --- | --- | --- | --- |"
+    },
+    {
+      "title": "Open questions",
+      "instruction": "Anything raised and left unresolved, with who should resolve it. After each point, cite where it was said as [mm:ss].",
+      "format": "list"
+    },
+    {
+      "title": "Key discussion",
+      "instruction": "Three to six points on what was discussed and the main points of view. After each point, cite where it was said as [mm:ss].",
+      "format": "list"
+    }
+  ]
+}

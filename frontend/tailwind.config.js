@@ -13,7 +13,35 @@ module.exports = {
   				'var(--font-source-sans-3)'
   			]
   		},
+  		// Glass surfaces: neutral backgrounds are translucent so the window
+  		// backdrop shows through. Text and border colours are untouched.
+  		backgroundColor: {
+  			white: 'rgb(255 255 255 / 0.5)',
+  			background: 'hsl(var(--background) / 0.82)',
+  			popover: 'hsl(var(--popover) / 0.86)',
+  			card: 'hsl(var(--card) / 0.6)',
+  			gray: {
+  				50: 'rgb(255 255 255 / 0.12)',
+  				100: 'rgb(118 126 160 / 0.11)',
+  				200: 'rgb(118 126 160 / 0.18)',
+  				300: 'rgb(118 126 160 / 0.28)'
+  			}
+  		},
   		colors: {
+  			// Brand accent replaces the stock blue scale.
+  			blue: {
+  				50: '#eef1ff',
+  				100: '#e0e5ff',
+  				200: '#c7cfff',
+  				300: '#a3afff',
+  				400: '#8090ff',
+  				500: '#667aff',
+  				600: '#5566f5',
+  				700: '#4650d8',
+  				800: '#3b43ae',
+  				900: '#353d89',
+  				950: '#212552'
+  			},
   			background: 'hsl(var(--background))',
   			foreground: 'hsl(var(--foreground))',
   			border: 'hsl(var(--border))',
