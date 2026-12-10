@@ -1,8 +1,11 @@
 name: "Build and Test - Windows"
 
 on:
-  # Builds run when a version tag such as v0.5.1 is pushed, or when started by hand.
+  # Builds run when the release branch is updated, when a version tag such as
+  # v0.5.1 is pushed, or when started by hand.
   push:
+    branches:
+      - release
     tags:
       - 'v*'
   workflow_dispatch:

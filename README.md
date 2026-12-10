@@ -41,14 +41,11 @@ Known limits:
 
 ### Installers
 
-Pushing a version tag builds the installers on GitHub Actions:
+Installers are built on GitHub Actions whenever the `release` branch is
+updated (a version tag such as `v0.5.1` also works). To build what is on `main`:
 
 ```bash
-git tag v0.5.0-team.1
-```
-
-```bash
-git push origin v0.5.0-team.1
+git push origin main:release
 ```
 
 The Mac (`.dmg`, Apple Silicon) and Windows (`.msi`, `.exe`) installers appear
