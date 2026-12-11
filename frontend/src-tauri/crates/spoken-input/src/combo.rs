@@ -36,6 +36,8 @@ pub enum Action {
     Stop(u32),
     /// A modifier-only binding was pressed and released quickly.
     Tap(u32),
+    /// Capture mode: the keys chosen so far, sent as each one is pressed.
+    Capturing(Vec<Key>),
     /// Capture mode finished with these keys.
     Captured(Vec<Key>),
 }
@@ -48,6 +50,12 @@ pub struct Outcome {
     pub engaged: bool,
     pub actions: Vec<Action>,
 }
+
+/// After every key is let go, capture waits this long for another key, so a
+/// combination can also be pressed one key after another.
+pub const CAPTURE_SETTLE_MS: u64 = 700;
+/// The most keys one binding can hold.
+pub const CAPTURE_MAX_KEYS: usize = 4;
 
 struct Pending {
     id: u32,
@@ -64,8 +72,11 @@ pub struct Matcher {
     active: Option<u32>,
     pending: Option<Pending>,
     capturing: bool,
+    /// Every key pressed since capture began.
     capture_best: BTreeSet<Key>,
+    /// The capture keys still held.
     capture_keys: BTreeSet<Key>,
+    capture_deadline_ms: Option<u64>,
 }
 
 impl Matcher {
@@ -81,6 +92,7 @@ impl Matcher {
             capturing: false,
             capture_best: BTreeSet::new(),
             capture_keys: BTreeSet::new(),
+            capture_deadline_ms: None,
         }
     }
 
@@ -108,6 +120,7 @@ impl Matcher {
         self.capturing = true;
         self.capture_best.clear();
         self.capture_keys.clear();
+        self.capture_deadline_ms = None;
         actions
     }
 
@@ -115,6 +128,7 @@ impl Matcher {
         self.capturing = false;
         self.capture_best.clear();
         self.capture_keys.clear();
+        self.capture_deadline_ms = None;
     }
 
     pub fn is_capturing(&self) -> bool {
@@ -200,8 +214,9 @@ impl Matcher {
             self.down.insert(key, now_ms);
             self.capture_keys.insert(key);
             self.swallowed.insert(key);
-            if self.capture_keys.len() >= self.capture_best.len() {
-                self.capture_best = self.capture_keys.clone();
+            self.capture_deadline_ms = None;
+            if self.capture_best.len() < CAPTURE_MAX_KEYS && self.capture_best.insert(key) {
+                out.actions.push(Action::Capturing(self.capture_best.iter().copied().collect()));
             }
             out.swallow = true;
             out.engaged = true;
@@ -209,9 +224,7 @@ impl Matcher {
             self.down.remove(&key);
             out.swallow = self.swallowed.remove(&key);
             if self.capture_keys.remove(&key) && self.capture_keys.is_empty() && !self.capture_best.is_empty() {
-                let keys: Vec<Key> = self.capture_best.iter().copied().collect();
-                self.cancel_capture();
-                out.actions.push(Action::Captured(keys));
+                self.capture_deadline_ms = Some(now_ms + CAPTURE_SETTLE_MS);
             }
         }
         out
@@ -221,6 +234,12 @@ impl Matcher {
     /// alone for the hold delay.
     pub fn on_tick(&mut self, now_ms: u64) -> Vec<Action> {
         let mut actions = Vec::new();
+        if self.capturing && self.capture_deadline_ms.map_or(false, |deadline| now_ms >= deadline) {
+            let keys: Vec<Key> = self.capture_best.iter().copied().collect();
+            self.cancel_capture();
+            actions.push(Action::Captured(keys));
+            return actions;
+        }
         if let Some(p) = &self.pending {
             if now_ms >= p.deadline_ms {
                 let id = p.id;
@@ -372,8 +391,9 @@ mod tests {
         assert!(m.on_key(SPACE, false, 30).actions.is_empty());
         assert!(m.on_key(SHIFT, false, 40).actions.is_empty());
         let last = m.on_key(CTRL, false, 50);
-        assert!(last.swallow);
-        assert_eq!(last.actions, vec![Action::Captured(vec![CTRL, SHIFT, SPACE])]);
+        assert!(last.swallow && last.actions.is_empty());
+        assert!(m.on_tick(50 + CAPTURE_SETTLE_MS - 1).is_empty());
+        assert_eq!(m.on_tick(50 + CAPTURE_SETTLE_MS), vec![Action::Captured(vec![CTRL, SHIFT, SPACE])]);
         assert!(!m.is_capturing());
         // bindings work again afterwards
         assert_eq!(m.on_key(F9, true, 100).actions, vec![Action::Start(1)]);
@@ -383,8 +403,40 @@ mod tests {
     fn capture_of_one_key() {
         let mut m = matcher(vec![]);
         m.begin_capture();
-        m.on_key(WIN, true, 0);
-        assert_eq!(m.on_key(WIN, false, 10).actions, vec![Action::Captured(vec![WIN])]);
+        assert_eq!(m.on_key(WIN, true, 0).actions, vec![Action::Capturing(vec![WIN])]);
+        assert!(m.on_key(WIN, false, 10).actions.is_empty());
+        assert_eq!(m.on_tick(10 + CAPTURE_SETTLE_MS), vec![Action::Captured(vec![WIN])]);
+    }
+
+    #[test]
+    fn capture_accepts_keys_pressed_one_after_another() {
+        let mut m = matcher(vec![]);
+        m.begin_capture();
+        m.on_key(CTRL, true, 0);
+        m.on_key(CTRL, false, 100);
+        // The second key arrives before the capture settles.
+        assert_eq!(m.on_key(SPACE, true, 400).actions, vec![Action::Capturing(vec![CTRL, SPACE])]);
+        assert!(m.on_tick(100 + CAPTURE_SETTLE_MS).is_empty());
+        m.on_key(SPACE, false, 500);
+        assert_eq!(m.on_tick(500 + CAPTURE_SETTLE_MS), vec![Action::Captured(vec![CTRL, SPACE])]);
+    }
+
+    #[test]
+    fn capture_of_two_ordinary_keys_and_a_limit_of_four() {
+        let mut m = matcher(vec![]);
+        m.begin_capture();
+        for (at, key) in [C, F9, SPACE, CTRL, SHIFT].into_iter().enumerate() {
+            m.on_key(key, true, at as u64);
+        }
+        for key in [C, F9, SPACE, CTRL, SHIFT] {
+            m.on_key(key, false, 20);
+        }
+        assert_eq!(m.on_tick(20 + CAPTURE_SETTLE_MS), vec![Action::Captured(vec![CTRL, SPACE, C, F9])]);
+        // The chosen pair then works as a binding, whichever key goes down first.
+        m.set_bindings(vec![Binding::new(1, &[C, F9])]);
+        assert!(m.on_key(F9, true, 2000).actions.is_empty());
+        assert_eq!(m.on_key(C, true, 2010).actions, vec![Action::Start(1)]);
+        assert_eq!(m.on_key(F9, false, 2500).actions, vec![Action::Stop(1)]);
     }
 
     #[test]

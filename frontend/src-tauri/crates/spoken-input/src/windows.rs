@@ -209,11 +209,14 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
                 let pressed = matches!(wparam as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
                 let key = info.vkCode as Key;
                 let outcome = engine.handle_key(key, pressed);
+                // A binding that includes Win or Alt must not open the Start menu
+                // or the menu bar when that key is let go, whichever key completed it.
+                let masked = [VK_LWIN, VK_RWIN, VK_LMENU, VK_RMENU];
+                if pressed && outcome.engaged && (needs_mask(key) || masked.iter().any(|held| os_is_down(*held))) {
+                    send_mask();
+                }
                 if outcome.swallow {
                     return 1;
-                }
-                if pressed && outcome.engaged && needs_mask(key) {
-                    send_mask();
                 }
             }
         }

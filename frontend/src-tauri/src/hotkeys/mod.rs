@@ -197,6 +197,9 @@ struct CapturedKey {
 fn handle_action(app: &AppHandle, action: Action) {
     let hold = settings().dictation_mode != "toggle";
     match action {
+        Action::Capturing(keys) => {
+            let _ = app.emit("input-key-capturing", spoken_input::combo_name(&keys));
+        }
         Action::Captured(keys) => {
             let check = spoken_input::check_combo(&keys);
             let payload = CapturedKey {

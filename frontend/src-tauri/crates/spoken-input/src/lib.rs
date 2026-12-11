@@ -221,6 +221,17 @@ pub fn check_combo(keys: &[Key]) -> ComboCheck {
             "This key will stop typing normally while SpOken is running. Add a modifier such as Ctrl if that gets in the way."
                 .into(),
         );
+        if keys.len() > 1 {
+            check.warning = Some(
+                "The first of these keys you press will still do its normal job, such as typing its letter. A combination with Ctrl, Alt, Shift or the Windows key avoids that."
+                    .into(),
+            );
+        }
+    } else if keys.iter().filter(|k| !platform::is_modifier(**k)).count() > 1 {
+        check.warning = Some(
+            "Hold the modifier first. Only the last key you press is hidden from other apps, so the others may still do their normal job."
+                .into(),
+        );
     } else if let Some(warning) = platform::combo_warning(keys) {
         check.warning = Some(warning.into());
     }

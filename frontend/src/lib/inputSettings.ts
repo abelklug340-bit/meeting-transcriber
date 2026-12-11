@@ -56,6 +56,10 @@ export const cancelKeyCapture = () => invoke<void>('input_cancel_capture');
 export const onKeyCaptured = (handler: (captured: CapturedKey) => void): Promise<UnlistenFn> =>
   listen<CapturedKey>('input-key-captured', (event) => handler(event.payload));
 
+/** The keys chosen so far while a binding is being set, e.g. "Ctrl + Space". */
+export const onKeyCapturing = (handler: (name: string) => void): Promise<UnlistenFn> =>
+  listen<string>('input-key-capturing', (event) => handler(event.payload));
+
 export const previewChime = (style: number, start: boolean) =>
   invoke<void>('input_play_chime', { style, start });
 

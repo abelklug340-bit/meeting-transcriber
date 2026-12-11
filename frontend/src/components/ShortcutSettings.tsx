@@ -12,6 +12,7 @@ import {
   InputSettings,
   InputState,
   onKeyCaptured,
+  onKeyCapturing,
   openInputPermissionSettings,
   previewChime,
   previewOverlay,
@@ -30,6 +31,7 @@ function KeyRow({
   help,
   keyName,
   capturing,
+  pressed,
   disabled,
   onChange,
   onClear,
@@ -39,6 +41,7 @@ function KeyRow({
   help: string
   keyName: string
   capturing: boolean
+  pressed: string
   disabled: boolean
   onChange: () => void
   onClear?: () => void
@@ -50,9 +53,10 @@ function KeyRow({
       <p className="text-sm text-gray-600 mt-1 mb-3">{help}</p>
       {capturing ? (
         <div className="flex flex-wrap items-center gap-3">
-          <span className="px-3 py-2 text-sm rounded-md border border-blue-400 bg-white text-blue-700 animate-pulse">
-            Press the key or combination, then let go
+          <span className="px-3 py-2 text-sm rounded-md border border-blue-400 bg-white text-blue-700 font-medium">
+            {pressed ? `${pressed} + …` : "Press one key, or up to four together or one after another"}
           </span>
+          {pressed && <span className="text-sm text-gray-600">Let go to save it</span>}
           <button className={buttonClass} onClick={onCancel}>
             Cancel
           </button>
@@ -132,6 +136,7 @@ function VocabularyEditor({
 export function ShortcutSettings() {
   const [state, setState] = useState<InputState | null>(null)
   const [capturing, setCapturing] = useState<Target | null>(null)
+  const [pressed, setPressed] = useState("")
   const capturingRef = useRef<Target | null>(null)
   const stateRef = useRef<InputState | null>(null)
 
@@ -164,11 +169,15 @@ export function ShortcutSettings() {
 
   useEffect(() => {
     let active = true
+    const progress = onKeyCapturing((name) => {
+      if (active) setPressed(name)
+    })
     const subscription = onKeyCaptured(async (captured: CapturedKey) => {
       const target = capturingRef.current
       const current = stateRef.current
       if (!active || !target || !current) return
       setCapturing(null)
+      setPressed("")
       if (captured.refused) {
         toast.error(captured.refused)
         return
@@ -183,6 +192,7 @@ export function ShortcutSettings() {
     return () => {
       active = false
       subscription.then((unlisten) => unlisten()).catch(() => undefined)
+      progress.then((unlisten) => unlisten()).catch(() => undefined)
       if (capturingRef.current) cancelKeyCapture().catch(() => undefined)
     }
   }, [save])
@@ -208,6 +218,7 @@ export function ShortcutSettings() {
         toast.error("Allow SpOken under Accessibility first, then try again.")
         return
       }
+      setPressed("")
       setCapturing(target)
     } catch (error) {
       console.error("Failed to start key capture:", error)
@@ -217,6 +228,7 @@ export function ShortcutSettings() {
 
   const stopCapture = async () => {
     setCapturing(null)
+    setPressed("")
     await cancelKeyCapture().catch(() => undefined)
   }
 
@@ -274,6 +286,7 @@ export function ShortcutSettings() {
               help="Text appears when you finish. Dictation pauses while a call is being recorded."
               keyName={state.dictationKeyName}
               capturing={capturing === "dictation"}
+              pressed={pressed}
               disabled={busy}
               onChange={() => startCapture("dictation")}
               onCancel={stopCapture}
@@ -335,6 +348,7 @@ export function ShortcutSettings() {
           help="Press it from any app. You still confirm that everyone knows before recording starts."
           keyName={state.recordKeyName}
           capturing={capturing === "record"}
+          pressed={pressed}
           disabled={busy}
           onChange={() => startCapture("record")}
           onClear={() => save({ ...settings, recordKeys: [] }, "Key cleared")}
