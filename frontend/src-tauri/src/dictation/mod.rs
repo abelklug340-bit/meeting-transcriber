@@ -72,6 +72,68 @@ struct Listening {
     since: Instant,
     /// Cleared to stop the thread that feeds the overlay's voice bars.
     meter: Arc<AtomicBool>,
+    early: Early,
+}
+
+/// Speech transcribed while the key is still held, so releasing it only has
+/// to wait for the last few seconds.
+struct Early {
+    parts: Arc<Mutex<Vec<String>>>,
+    /// How many samples of the recording `parts` already covers.
+    covered: Arc<AtomicUsize>,
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+/// Cut for early transcription only after this much speech, at a pause.
+const EARLY_MIN_SECONDS: f32 = 5.0;
+/// With no pause for this long, cut at the quietest moment anyway.
+const EARLY_MAX_SECONDS: f32 = 20.0;
+
+fn start_early(buffer: std::sync::Weak<Mutex<Vec<f32>>>, rate: u32) -> Early {
+    let parts = Arc::new(Mutex::new(Vec::new()));
+    let covered = Arc::new(AtomicUsize::new(0));
+    let stop = Arc::new(AtomicBool::new(false));
+    let (thread_parts, thread_covered, thread_stop) = (parts.clone(), covered.clone(), stop.clone());
+    let thread = std::thread::Builder::new()
+        .name("spoken-dictation-early".into())
+        .spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(300));
+            if thread_stop.load(Ordering::SeqCst) {
+                break;
+            }
+            let Some(buffer) = buffer.upgrade() else { break };
+            let from = thread_covered.load(Ordering::SeqCst);
+            let piece = match buffer.lock() {
+                Ok(samples) if samples.len() > from => {
+                    sound::pause_cut(&samples[from..], rate, EARLY_MIN_SECONDS, EARLY_MAX_SECONDS)
+                        .map(|cut| samples[from..from + cut].to_vec())
+                }
+                Ok(_) => None,
+                Err(_) => break,
+            };
+            drop(buffer);
+            let Some(piece) = piece else { continue };
+            if thread_stop.load(Ordering::SeqCst) {
+                break;
+            }
+            let length = piece.len();
+            // On any failure stop here: the rest is transcribed on release, as before.
+            match tauri::async_runtime::block_on(transcribe(piece, rate)) {
+                Ok(text) => {
+                    let Ok(mut parts) = thread_parts.lock() else { break };
+                    parts.push(text);
+                    thread_covered.store(from + length, Ordering::SeqCst);
+                }
+                Err(error) => {
+                    log::info!("Early dictation transcription stopped: {}", error);
+                    break;
+                }
+            }
+        })
+        .map_err(|error| log::warn!("Could not start early transcription: {}", error))
+        .ok();
+    Early { parts, covered, stop, thread }
 }
 
 pub fn start_worker(app: AppHandle) {
@@ -151,7 +213,8 @@ fn begin(app: &AppHandle) -> Option<Listening> {
     armed.store(true, Ordering::SeqCst);
     let meter = Arc::new(AtomicBool::new(true));
     start_meter(app.clone(), Arc::downgrade(&buffer), rate, meter.clone());
-    Some(Listening { _stream: stream, buffer, rate, since: Instant::now(), meter })
+    let early = start_early(Arc::downgrade(&buffer), rate);
+    Some(Listening { _stream: stream, buffer, rate, since: Instant::now(), meter, early })
 }
 
 /// Tells the overlay how loud the voice is, about 15 times a second, until
@@ -178,17 +241,35 @@ fn start_meter(app: AppHandle, buffer: std::sync::Weak<Mutex<Vec<f32>>>, rate: u
 }
 
 fn finish(app: &AppHandle, session: Listening) {
-    let Listening { _stream, buffer, rate, meter, .. } = session;
+    let Listening { _stream, buffer, rate, meter, mut early, .. } = session;
     meter.store(false, Ordering::SeqCst);
+    early.stop.store(true, Ordering::SeqCst);
     drop(_stream);
-    let samples = buffer.lock().map(|mut b| std::mem::take(&mut *b)).unwrap_or_default();
-    if (samples.len() as f32) < MIN_SECONDS * rate as f32 {
+    let short = buffer.lock().map_or(true, |b| (b.len() as f32) < MIN_SECONDS * rate as f32);
+    if short {
         overlay::hide(app);
         return;
     }
     overlay::show_pill(app, "working", "Transcribing");
 
-    let text = tauri::async_runtime::block_on(transcribe(samples, rate));
+    // Let a piece that is already being transcribed finish, then do the rest.
+    if let Some(thread) = early.thread.take() {
+        let _ = thread.join();
+    }
+    let samples = buffer.lock().map(|mut b| std::mem::take(&mut *b)).unwrap_or_default();
+    let mut parts = early.parts.lock().map(|mut p| std::mem::take(&mut *p)).unwrap_or_default();
+    let covered = early.covered.load(Ordering::SeqCst).min(samples.len());
+    let rest = samples[covered..].to_vec();
+    // A sliver after the last pause holds no words.
+    let text = if !parts.is_empty() && (rest.len() as f32) < 0.3 * rate as f32 {
+        Ok(String::new())
+    } else {
+        tauri::async_runtime::block_on(transcribe(rest, rate))
+    };
+    let text = text.map(|last| {
+        parts.push(last);
+        parts.iter().map(|p| p.trim()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ")
+    });
     let text = match text {
         Ok(text) => text.trim().to_string(),
         Err(error) => {

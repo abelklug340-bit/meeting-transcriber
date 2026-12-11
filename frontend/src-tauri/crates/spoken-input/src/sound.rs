@@ -271,6 +271,51 @@ pub fn split_at_quiet(samples: &[f32], rate: u32, max_s: f32, search_s: f32) -> 
     pieces
 }
 
+/// Where speech that is still being recorded can be cut so the first part is
+/// transcribed while the speaker carries on. Returns a sample index in the
+/// middle of the latest real pause (at least 0.3 s of quiet) that comes after
+/// `min_s` seconds. With no pause in `max_s` seconds, cuts at the quietest
+/// moment of the last four seconds instead. `None` means wait for more audio.
+pub fn pause_cut(samples: &[f32], rate: u32, min_s: f32, max_s: f32) -> Option<usize> {
+    let frame = (rate as usize / 50).max(1); // 20 ms
+    let first = ((min_s * rate as f32) as usize) / frame;
+    let levels: Vec<f32> = samples
+        .chunks_exact(frame)
+        .map(|chunk| (chunk.iter().map(|s| s * s).sum::<f32>() / frame as f32).sqrt())
+        .collect();
+    if levels.len() <= first {
+        return None;
+    }
+    let mut sorted = levels.clone();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let loud = sorted[sorted.len() * 9 / 10];
+    let quiet = (loud * 0.15).max(0.002);
+    const PAUSE_FRAMES: usize = 15;
+
+    let mut run_end = levels.len();
+    while run_end > first {
+        if levels[run_end - 1] >= quiet {
+            run_end -= 1;
+            continue;
+        }
+        let mut run_start = run_end - 1;
+        while run_start > first && levels[run_start - 1] < quiet {
+            run_start -= 1;
+        }
+        if run_end - run_start >= PAUSE_FRAMES {
+            return Some((run_start + run_end) / 2 * frame);
+        }
+        run_end = run_start;
+    }
+
+    if (samples.len() as f32) < max_s * rate as f32 {
+        return None;
+    }
+    let search_from = levels.len().saturating_sub(200).max(first);
+    let quietest = (search_from..levels.len()).min_by(|a, b| levels[*a].total_cmp(&levels[*b]))?;
+    Some(quietest * frame + frame / 2)
+}
+
 /// How loud a stretch of microphone audio is, from 0 (silence) to 1 (a raised
 /// voice). Follows loudness the way the ear does, so quiet speech still shows.
 pub fn voice_level(samples: &[f32]) -> f32 {
@@ -389,6 +434,47 @@ mod tests {
         assert!(pieces.iter().all(|p| p.len() <= rate * 25));
         let first_cut = pieces[0].len();
         assert!(first_cut >= rate * 23 && first_cut <= rate * 23 + rate / 2, "cut at {first_cut}");
+    }
+
+    /// `spans` are (seconds, speaking?) in order.
+    fn talk(spans: &[(f32, bool)]) -> Vec<f32> {
+        let mut out = Vec::new();
+        for (seconds, speaking) in spans {
+            let count = (seconds * 16_000.0) as usize;
+            let from = out.len();
+            out.extend((0..count).map(|i| {
+                let t = (from + i) as f32 / 16_000.0;
+                if *speaking { 0.2 * (TAU * 180.0 * t).sin() } else { 0.0005 * (TAU * 50.0 * t).sin() }
+            }));
+        }
+        out
+    }
+
+    #[test]
+    fn pause_cut_waits_for_enough_speech_and_a_real_pause() {
+        // Too little audio, and a pause that comes too early.
+        assert_eq!(pause_cut(&talk(&[(2.0, true), (0.5, false), (1.0, true)]), 16_000, 5.0, 20.0), None);
+        // Enough audio but no pause yet.
+        assert_eq!(pause_cut(&talk(&[(9.0, true)]), 16_000, 5.0, 20.0), None);
+        // A breath of 0.1 s is not a pause.
+        assert_eq!(pause_cut(&talk(&[(6.0, true), (0.1, false), (2.0, true)]), 16_000, 5.0, 20.0), None);
+    }
+
+    #[test]
+    fn pause_cut_lands_inside_the_latest_pause() {
+        let audio = talk(&[(6.0, true), (0.5, false), (3.0, true), (0.6, false), (1.0, true)]);
+        let cut = pause_cut(&audio, 16_000, 5.0, 20.0).unwrap() as f32 / 16_000.0;
+        assert!(cut > 9.5 && cut < 10.1, "cut at {cut}s");
+        // Still speaking after the pause: the cut stays in the pause.
+        let cut = pause_cut(&talk(&[(6.0, true), (0.5, false), (3.0, true)]), 16_000, 5.0, 20.0).unwrap();
+        let cut = cut as f32 / 16_000.0;
+        assert!(cut > 6.0 && cut < 6.5, "cut at {cut}s");
+    }
+
+    #[test]
+    fn pause_cut_is_forced_after_a_long_unbroken_stretch() {
+        let cut = pause_cut(&talk(&[(21.0, true)]), 16_000, 5.0, 20.0).unwrap() as f32 / 16_000.0;
+        assert!(cut > 17.0 && cut <= 21.0, "cut at {cut}s");
     }
 
     #[test]
