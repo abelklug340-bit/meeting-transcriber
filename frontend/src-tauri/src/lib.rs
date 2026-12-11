@@ -858,6 +858,7 @@ pub fn run() {
             hotkeys::input_open_permission_settings,
             call_detect::call_prompt_answer,
             live::live_ready,
+            live::set_app_theme,
             live::live_show,
             live::live_close,
             live::live_set_mini,

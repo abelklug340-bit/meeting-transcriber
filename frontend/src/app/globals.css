@@ -1,3 +1,5 @@
+@import './palette.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -105,31 +107,48 @@
     --chart-5: 27 87% 67%;
   }
 
+  /* Glass surface fills (see backgroundColor in tailwind.config.js). */
+  :root {
+    --glass-white: 255 255 255 / 0.5;
+    --glass-gray-50: 255 255 255 / 0.12;
+    --glass-gray-100: 118 126 160 / 0.11;
+    --glass-gray-200: 118 126 160 / 0.18;
+    --glass-gray-300: 118 126 160 / 0.28;
+    --glass-background-alpha: 0.82;
+  }
+
   .dark {
-    --background: 0 0% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 0 0% 3.9%;
-    --card-foreground: 0 0% 98%;
-    --popover: 0 0% 3.9%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 0 0% 9%;
-    --secondary: 0 0% 14.9%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 0 0% 14.9%;
-    --muted-foreground: 0 0% 63.9%;
-    --accent: 0 0% 14.9%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 62.8% 30.6%;
+    color-scheme: dark;
+    --background: 232 24% 11%;
+    --foreground: 228 30% 95%;
+    --card: 232 22% 14%;
+    --card-foreground: 228 30% 95%;
+    --popover: 232 24% 13%;
+    --popover-foreground: 228 30% 95%;
+    --primary: 234 92% 70%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 232 18% 20%;
+    --secondary-foreground: 228 30% 95%;
+    --muted: 232 18% 20%;
+    --muted-foreground: 228 14% 68%;
+    --accent: 232 20% 24%;
+    --accent-foreground: 228 30% 95%;
+    --destructive: 0 70% 52%;
     --destructive-foreground: 0 0% 98%;
-    --border: 0 0% 14.9%;
-    --input: 0 0% 14.9%;
-    --ring: 0 0% 83.1%;
+    --border: 232 16% 26%;
+    --input: 232 16% 28%;
+    --ring: 234 92% 70%;
     --chart-1: 220 70% 50%;
     --chart-2: 160 60% 45%;
     --chart-3: 30 80% 55%;
     --chart-4: 280 65% 60%;
     --chart-5: 340 75% 55%;
+    --glass-white: 38 42 62 / 0.58;
+    --glass-gray-50: 255 255 255 / 0.04;
+    --glass-gray-100: 255 255 255 / 0.07;
+    --glass-gray-200: 255 255 255 / 0.11;
+    --glass-gray-300: 255 255 255 / 0.17;
+    --glass-background-alpha: 0.86;
   }
 }
 
@@ -151,6 +170,24 @@
       radial-gradient(50rem 40rem at 50% 120%, rgba(94, 123, 255, 0.50), transparent 60%),
       linear-gradient(180deg, #eef2fb 0%, #e3e8f6 100%);
     background-attachment: fixed;
+  }
+
+  /* The same wash at night: deep blue with the brand colours glowing through. */
+  .dark body {
+    background-color: #12141f;
+    background-image:
+      radial-gradient(60rem 40rem at -10% -10%, rgba(56, 152, 220, 0.30), transparent 60%),
+      radial-gradient(55rem 42rem at 110% 0%, rgba(132, 76, 226, 0.30), transparent 62%),
+      radial-gradient(50rem 40rem at 50% 120%, rgba(70, 92, 220, 0.32), transparent 60%),
+      linear-gradient(180deg, #151827 0%, #0f111b 100%);
+  }
+
+  .dark .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.18);
+  }
+
+  .dark .custom-scrollbar {
+    scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
   }
 
   /* Make the window draggable */
@@ -253,6 +290,29 @@
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.7),
       0 10px 32px rgba(40, 50, 110, 0.18);
+  }
+
+  .dark .glass-panel {
+    background-color: rgba(26, 29, 44, 0.62);
+    border-color: rgba(255, 255, 255, 0.10);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 12px 40px rgba(0, 0, 0, 0.40);
+  }
+
+  .dark .glass-tile {
+    background-color: rgba(44, 48, 70, 0.50);
+    border-color: rgba(255, 255, 255, 0.10);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 4px 16px rgba(0, 0, 0, 0.28);
+  }
+
+  .dark .glass-float {
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 10px 32px rgba(0, 0, 0, 0.45);
   }
 
   .brand-gradient {

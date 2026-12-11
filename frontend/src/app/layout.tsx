@@ -27,6 +27,7 @@ import { RecordingPostProcessingProvider } from '@/contexts/RecordingPostProcess
 import { ImportAudioDialog, ImportDropOverlay } from '@/components/ImportAudio'
 import { ImportDialogProvider } from '@/contexts/ImportDialogContext'
 import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
+import { THEME_BOOT, applyTheme, watchSystemTheme } from '@/lib/theme'
 
 
 const sourceSans3 = Source_Sans_3({
@@ -77,6 +78,12 @@ export default function RootLayout({
   const [showDropOverlay, setShowDropOverlay] = useState(false)
   const [showImportDialog, setShowImportDialog] = useState(false)
   const [importFilePath, setImportFilePath] = useState<string | null>(null)
+
+  // Appearance: apply the saved theme and keep following the computer if asked to.
+  useEffect(() => {
+    applyTheme()
+    return watchSystemTheme()
+  }, [])
 
   useEffect(() => {
     // Check onboarding status first
@@ -233,7 +240,10 @@ export default function RootLayout({
   }
 
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
+      </head>
       <body className={`${sourceSans3.variable} font-sans antialiased`}>
         <AnalyticsProvider>
           <RecordingStateProvider>

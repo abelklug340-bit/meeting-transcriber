@@ -86,3 +86,29 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 
 .mini .icon { margin-left: auto; }
 .mini { border-radius: 999px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; cursor: grab; }
+
+/* ---- Dark theme: set by the app with html.dark ---- */
+.dark body { color: #e8eaf6; }
+.dark .panel, .dark .mini {
+  background: linear-gradient(160deg, rgba(34,37,56,.92), rgba(24,26,42,.90));
+  border-color: rgba(255,255,255,.12);
+  box-shadow: 0 6px 18px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.08);
+}
+.dark .dot { background: #5b6078; }
+.dark.recording .dot, .dark .recording .dot { background: #f87171; }
+.dark .status, .dark .thinking, .dark .answer-note { color: #9aa0bd; }
+.dark .empty, .dark .line .at { color: #7f85a3; }
+.dark .icon svg { stroke: #c3c7df; }
+.dark .icon:hover { background: rgba(129,140,248,.22); }
+.dark .line.you .who { color: #a5b4fc; }
+.dark .line.them .who { color: #5eead4; }
+.dark .answer { background: rgba(129,140,248,.14); border-color: rgba(129,140,248,.30); }
+.dark .answer-text.error { color: #fca5a5; }
+.dark .link { color: #a5b4fc; }
+.dark .link:hover, .dark .chip:hover { background: rgba(129,140,248,.18); }
+.dark .chip { background: rgba(255,255,255,.06); border-color: rgba(129,140,248,.35); color: #c7d2fe; }
+.dark .ask input { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.16); }
+.dark .ask input::placeholder { color: #8087a6; }
+.dark .foot { border-top-color: rgba(255,255,255,.10); }
+.dark .stop { color: #fca5a5; background: rgba(239,68,68,.16); }
+.dark .stop:hover { background: rgba(239,68,68,.26); }

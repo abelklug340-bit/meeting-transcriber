@@ -1,3 +1,21 @@
+const stock = require('tailwindcss/colors');
+const { FAMILIES, SHADES, BRAND_BLUE } = require('./scripts/palette-families');
+
+// Every shade reads a CSS variable from src/app/palette.css, which has one
+// set of values for light mode and one for dark mode.
+const themed = {};
+// Solid fills from 400 up (buttons, badges, dark tooltips) usually carry white
+// text, so as backgrounds they keep their light-mode colour in both themes.
+const fixedFills = {};
+for (const family of FAMILIES) {
+  themed[family] = {};
+  fixedFills[family] = {};
+  for (const shade of SHADES) {
+    themed[family][shade] = `rgb(var(--c-${family}-${shade}) / <alpha-value>)`;
+    if (shade >= 400) fixedFills[family][shade] = (family === 'blue' ? BRAND_BLUE : stock[family])[shade];
+  }
+}
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
     darkMode: ['class'],
@@ -16,32 +34,22 @@ module.exports = {
   		// Glass surfaces: neutral backgrounds are translucent so the window
   		// backdrop shows through. Text and border colours are untouched.
   		backgroundColor: {
-  			white: 'rgb(255 255 255 / 0.5)',
-  			background: 'hsl(var(--background) / 0.82)',
-  			popover: 'hsl(var(--popover) / 0.86)',
+  			...fixedFills,
+  			white: 'rgb(var(--glass-white))',
+  			background: 'hsl(var(--background) / var(--glass-background-alpha))',
+  			popover: 'hsl(var(--popover) / 0.9)',
   			card: 'hsl(var(--card) / 0.6)',
   			gray: {
-  				50: 'rgb(255 255 255 / 0.12)',
-  				100: 'rgb(118 126 160 / 0.11)',
-  				200: 'rgb(118 126 160 / 0.18)',
-  				300: 'rgb(118 126 160 / 0.28)'
+  				...fixedFills.gray,
+  				50: 'rgb(var(--glass-gray-50))',
+  				100: 'rgb(var(--glass-gray-100))',
+  				200: 'rgb(var(--glass-gray-200))',
+  				300: 'rgb(var(--glass-gray-300))'
   			}
   		},
   		colors: {
-  			// Brand accent replaces the stock blue scale.
-  			blue: {
-  				50: '#eef1ff',
-  				100: '#e0e5ff',
-  				200: '#c7cfff',
-  				300: '#a3afff',
-  				400: '#8090ff',
-  				500: '#667aff',
-  				600: '#5566f5',
-  				700: '#4650d8',
-  				800: '#3b43ae',
-  				900: '#353d89',
-  				950: '#212552'
-  			},
+  			// Brand accent replaces the stock blue scale (see scripts/palette-families.js).
+  			...themed,
   			background: 'hsl(var(--background))',
   			foreground: 'hsl(var(--foreground))',
   			border: 'hsl(var(--border))',

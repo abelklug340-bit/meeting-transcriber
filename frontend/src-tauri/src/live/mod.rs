@@ -43,6 +43,8 @@ struct State {
 
 static STATE: Lazy<Mutex<State>> = Lazy::new(|| Mutex::new(State::default()));
 static APP: OnceCell<AppHandle> = OnceCell::new();
+/// Whether the main window is showing its dark theme; this window follows it.
+static DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[derive(Serialize)]
 struct PageLine<'a> {
@@ -143,6 +145,7 @@ fn sync(window: &WebviewWindow) {
     let state = STATE.lock().unwrap();
     let from = state.lines.len().saturating_sub(LINES_ON_SCREEN);
     let lines: Vec<PageLine> = state.lines[from..].iter().map(page_line).collect();
+    call(window, "theme", &DARK.load(std::sync::atomic::Ordering::Relaxed));
     call(
         window,
         "state",
@@ -232,6 +235,15 @@ pub fn on_line(sequence_id: u64, source: &str, text: &str, start: f64, end: f64)
 pub fn apply_settings(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.set_content_protected(crate::hotkeys::settings().live_private);
+    }
+}
+
+/// The main window tells us its theme at start-up and whenever it changes.
+#[tauri::command]
+pub fn set_app_theme(dark: bool) {
+    DARK.store(dark, std::sync::atomic::Ordering::Relaxed);
+    if let Some(window) = window() {
+        call(&window, "theme", &dark);
     }
 }
 

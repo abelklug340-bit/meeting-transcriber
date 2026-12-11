@@ -147,6 +147,7 @@
       });
     },
     stopped: function () { setRecording(false); },
+    theme: function (dark) { document.documentElement.classList.toggle('dark', !!dark); },
   };
 
   invoke('live_ready').catch(function () {});

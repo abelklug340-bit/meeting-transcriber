@@ -8,6 +8,7 @@ import Analytics from "@/lib/analytics"
 import { useConfig, NotificationSettings } from "@/contexts/ConfigContext"
 import { TeamFolderSettings } from "./TeamFolderSettings"
 import { ShortcutSettings } from "./ShortcutSettings"
+import { AppearanceSettings } from "./AppearanceSettings"
 
 export function PreferenceSettings() {
   const {
@@ -159,6 +160,8 @@ export function PreferenceSettings() {
           <Switch checked={notificationsEnabledValue} onCheckedChange={setNotificationsEnabled} />
         </div>
       </div>
+
+      <AppearanceSettings />
 
       <ShortcutSettings />
 

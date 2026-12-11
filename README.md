@@ -87,6 +87,11 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   sharp, and only reads the most recent part of a long call; an online model
   sends the transcript so far to that provider. Switches are in Settings,
   Shortcuts.
+- **Dark mode.** Settings, General, Appearance: match the computer (the
+  default), light or dark. It covers the main window, its title bar, the notes
+  editor and the live meeting window. Colours come from
+  `frontend/src/app/palette.css`, which `node scripts/make-palette.js`
+  regenerates; the dictation capsule is dark in both themes.
 
 Known limits:
 
