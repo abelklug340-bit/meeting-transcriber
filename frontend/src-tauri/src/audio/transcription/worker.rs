@@ -276,7 +276,8 @@ pub fn start_transcription_task<R: Runtime>(
                                     let sequence_id =
                                         SEQUENCE_COUNTER.fetch_add(1, Ordering::SeqCst);
                                     let update = TranscriptUpdate {
-                                        text: transcript,
+                                        // The user's own names and terms, fixed before anything sees the line
+                                        text: crate::hotkeys::apply_vocabulary(&transcript),
                                         timestamp: format_current_timestamp(),
                                         source: chunk_source.to_string(),
                                         sequence_id,

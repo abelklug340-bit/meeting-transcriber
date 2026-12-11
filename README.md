@@ -56,6 +56,15 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   nothing, and does no clean-up beyond punctuation. A small capsule at
   the side of the screen moves with your voice while it is on, and shrinks to
   a see-through dot when idle; its position and the dot are settings. On a Mac it needs Accessibility permission.
+- **Tidy dictation.** "Um", "uh" and stuttered words are dropped, and saying
+  "scratch that" throws away the sentence you just said. An optional,
+  experimental second pass uses the local notes model to fix grammar.
+- **Your words.** A list in Settings, Shortcuts (`Etna => Aetna`, or just
+  `UnitedHealthcare`) is applied to dictation and to new call transcripts.
+- **First run.** After setup, SpOken asks what you use it for (insurance
+  sales, other sales, meetings), then has you dictate one sentence. The choice
+  sets the default notes template; insurance adds an **Insurance sales call**
+  template and a starter list of carrier names.
 - **Bind any key.** The dictation key and a start/stop key for call recording
   can be any key, combination, lone modifier or mouse side button. A lone
   modifier only triggers when held by itself for a moment, so Ctrl+C still

@@ -25,6 +25,13 @@ pub struct InputSettings {
     pub dictation_keys: Vec<u32>,
     /// "hold" (talk while held) or "toggle" (press to start, press to stop).
     pub dictation_mode: String,
+    /// Drop "um", stutters and "scratch that" sentences from dictated text.
+    pub dictation_tidy: bool,
+    /// Also let the local notes model fix grammar and self-corrections. Slower.
+    pub dictation_polish: bool,
+    /// The user's words: `heard => correct`, or a term to always spell this way.
+    /// Applied to dictation and to call transcripts.
+    pub vocabulary: Vec<String>,
     pub record_keys: Vec<u32>,
     pub chimes: bool,
     pub chime_style: u8,
@@ -51,6 +58,9 @@ impl Default for InputSettings {
             dictation_enabled: false,
             dictation_keys,
             dictation_mode: "hold".into(),
+            dictation_tidy: true,
+            dictation_polish: false,
+            vocabulary: Vec::new(),
             record_keys: Vec::new(),
             chimes: true,
             chime_style: spoken_input::sound::DEFAULT_CHIME_STYLE,
@@ -66,6 +76,24 @@ static SETTINGS: Lazy<RwLock<InputSettings>> = Lazy::new(|| RwLock::new(InputSet
 static APP: OnceCell<AppHandle> = OnceCell::new();
 static LISTENER_STARTED: AtomicBool = AtomicBool::new(false);
 static LAST_RECORD_TOGGLE_MS: AtomicU64 = AtomicU64::new(0);
+
+/// The parsed vocabulary, rebuilt only when the list changes.
+static VOCABULARY: Lazy<RwLock<Vec<spoken_input::text::VocabEntry>>> = Lazy::new(|| RwLock::new(Vec::new()));
+
+fn refresh_vocabulary() {
+    let parsed = spoken_input::text::parse_vocabulary(&settings().vocabulary);
+    if let Ok(mut current) = VOCABULARY.write() {
+        *current = parsed;
+    }
+}
+
+/// Fix the user's own names and terms in recognised text.
+pub fn apply_vocabulary(text: &str) -> String {
+    match VOCABULARY.read() {
+        Ok(entries) if !entries.is_empty() => spoken_input::text::apply_vocabulary(text, &entries),
+        _ => text.to_string(),
+    }
+}
 
 pub fn settings() -> InputSettings {
     SETTINGS.read().map(|s| s.clone()).unwrap_or_default()
@@ -94,6 +122,7 @@ pub fn init(app: &AppHandle) {
     if let Ok(mut current) = SETTINGS.write() {
         *current = loaded.clone();
     }
+    refresh_vocabulary();
     overlay::create(app);
     dictation::start_worker(app.clone());
     call_detect::start(app.clone());
@@ -250,6 +279,13 @@ pub fn input_set_settings(app: AppHandle, settings: InputSettings) -> Result<Inp
     if !overlay::POSITIONS.contains(&next.overlay_position.as_str()) {
         next.overlay_position = overlay::DEFAULT_POSITION.into();
     }
+    next.vocabulary = next
+        .vocabulary
+        .iter()
+        .map(|line| line.trim().to_string())
+        .filter(|line| !line.is_empty())
+        .take(500)
+        .collect();
     next.ignored_apps.sort();
     next.ignored_apps.dedup();
 
@@ -260,6 +296,7 @@ pub fn input_set_settings(app: AppHandle, settings: InputSettings) -> Result<Inp
         *current = next;
     }
     apply_bindings();
+    refresh_vocabulary();
     // Show, move or remove the idle dot to match the new settings.
     if !dictation::is_active() {
         overlay::hide(&app);

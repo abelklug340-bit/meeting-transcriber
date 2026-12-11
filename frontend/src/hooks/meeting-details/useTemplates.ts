@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { invoke as invokeTauri } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import Analytics from '@/lib/analytics';
+import { defaultTemplateId } from '@/lib/profile';
 
 export function useTemplates() {
   const [availableTemplates, setAvailableTemplates] = useState<Array<{
@@ -9,7 +10,7 @@ export function useTemplates() {
     name: string;
     description: string;
   }>>([]);
-  const [selectedTemplate, setSelectedTemplate] = useState<string>('sales_call');
+  const [selectedTemplate, setSelectedTemplate] = useState<string>(() => defaultTemplateId());
 
   // Fetch available templates on mount
   useEffect(() => {

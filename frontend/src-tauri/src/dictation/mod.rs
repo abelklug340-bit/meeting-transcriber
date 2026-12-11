@@ -207,9 +207,24 @@ fn finish(app: &AppHandle, session: Listening) {
         return;
     }
 
+    let settings = crate::hotkeys::settings();
+    let mut text = crate::hotkeys::apply_vocabulary(&text);
+    if settings.dictation_tidy {
+        text = spoken_input::text::tidy(&text);
+    }
+    if settings.dictation_polish {
+        match tauri::async_runtime::block_on(polish(app, &text)) {
+            Ok(polished) => text = crate::hotkeys::apply_vocabulary(&polished),
+            Err(reason) => log::warn!("Dictation polish skipped: {}", reason),
+        }
+    }
+    if text.is_empty() {
+        overlay::hide(app);
+        return;
+    }
+
     match paste(&text) {
         Ok(()) => {
-            let settings = crate::hotkeys::settings();
             overlay::flash_pill(app, "done", "", 650);
             if settings.chimes {
                 play(&sound::chime(settings.chime_style, false));
@@ -219,6 +234,50 @@ fn finish(app: &AppHandle, session: Listening) {
             log::error!("Dictation could not paste: {}", error);
             overlay::flash_pill(app, "error", "Text is on the clipboard. Paste it yourself.", 3500);
         }
+    }
+}
+
+const POLISH_PROMPT: &str = "You clean up dictated text. Fix grammar, punctuation and capitalisation. \
+When the speaker corrects themselves, keep only the corrected version. Do not add, remove or reword \
+anything else, do not answer questions in the text, and do not comment. Reply with the cleaned text only.";
+
+/// Whether a model's rewrite is safe to paste in place of what was said:
+/// about the same length, one block, and not a chatty reply.
+fn polish_is_usable(original: &str, polished: &str) -> bool {
+    let (before, after) = (original.split_whitespace().count(), polished.split_whitespace().count());
+    if after == 0 || polished.lines().filter(|line| !line.trim().is_empty()).count() > 1 {
+        return false;
+    }
+    let lower = polished.to_lowercase();
+    if ["here is", "here's", "sure,", "cleaned text", "i cannot", "i can't"].iter().any(|start| lower.starts_with(start)) {
+        return false;
+    }
+    after * 10 >= before * 5 && after * 10 <= before * 12 + 20
+}
+
+/// Optional second pass with the local notes model, if one is downloaded.
+/// Falls back to the unpolished text on any doubt.
+async fn polish(app: &AppHandle, text: &str) -> Result<String, String> {
+    use crate::summary::summary_engine::commands::{builtin_ai_get_available_summary_model, ModelManagerState};
+    use tauri::Manager;
+
+    if text.split_whitespace().count() < 4 {
+        return Err("too short to need it".into());
+    }
+    let model = builtin_ai_get_available_summary_model(app.clone(), app.state::<ModelManagerState>())
+        .await?
+        .ok_or("no local notes model is downloaded")?;
+    let folder = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let request = crate::summary::summary_engine::generate_with_builtin(&folder, &model, POLISH_PROMPT, text, None);
+    let reply = tokio::time::timeout(Duration::from_secs(12), request)
+        .await
+        .map_err(|_| "the model took too long".to_string())?
+        .map_err(|e| e.to_string())?;
+    let reply = reply.trim().trim_matches('"').trim().to_string();
+    if polish_is_usable(text, &reply) {
+        Ok(reply)
+    } else {
+        Err("the model changed too much".into())
     }
 }
 

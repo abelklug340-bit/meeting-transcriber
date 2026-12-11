@@ -17,6 +17,7 @@ import {
   previewOverlay,
   saveInputSettings,
 } from "@/lib/inputSettings"
+import { INSURANCE_VOCABULARY, mergeVocabulary } from "@/lib/profile"
 
 type Target = "dictation" | "record"
 
@@ -71,6 +72,58 @@ function KeyRow({
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+function VocabularyEditor({
+  lines,
+  disabled,
+  onSave,
+}: {
+  lines: string[]
+  disabled: boolean
+  onSave: (lines: string[]) => void
+}) {
+  const saved = lines.join("\n")
+  const [draft, setDraft] = useState(saved)
+  useEffect(() => setDraft(saved), [saved])
+  const cleaned = draft.split("\n").map((line) => line.trim()).filter(Boolean)
+  const changed = cleaned.join("\n") !== saved
+
+  return (
+    <div>
+      <div className="font-medium text-gray-900">Your words</div>
+      <p className="text-sm text-gray-600">
+        Names, companies and terms SpOken should get right, in dictation and in call transcripts. One per line. Write{" "}
+        <code className="px-1 rounded bg-gray-100">Etna =&gt; Aetna</code> to fix a word that is heard wrong, or just{" "}
+        <code className="px-1 rounded bg-gray-100">UnitedHealthcare</code> to fix its spelling and capitals.
+      </p>
+      <textarea
+        aria-label="Your words"
+        value={draft}
+        disabled={disabled}
+        onChange={(event) => setDraft(event.target.value)}
+        rows={Math.min(10, Math.max(4, cleaned.length + 1))}
+        spellCheck={false}
+        placeholder={"Etna => Aetna\nUnitedHealthcare\nDana Okafor"}
+        className="mt-2 w-full px-3 py-2 text-sm font-mono border border-gray-300 rounded-md bg-white"
+      />
+      <div className="flex flex-wrap items-center gap-2 mt-2">
+        <button className={buttonClass} disabled={disabled || !changed} onClick={() => onSave(cleaned)}>
+          Save words
+        </button>
+        <button
+          className={buttonClass}
+          disabled={disabled}
+          onClick={() => setDraft(mergeVocabulary(cleaned, INSURANCE_VOCABULARY).join("\n"))}
+        >
+          Add insurance carriers and terms
+        </button>
+        <span className="text-xs text-gray-500">
+          Applies to new dictation and new calls. Whole words only, so "art" never changes "party".
+        </span>
+      </div>
     </div>
   )
 }
@@ -203,7 +256,7 @@ export function ShortcutSettings() {
             <div className="font-medium text-gray-900">Dictation</div>
             <p className="text-sm text-gray-600">
               Speak and the text is typed wherever your cursor is. It runs on this computer, and nothing you dictate
-              is saved. You get what you said, with punctuation; filler words are not removed.
+              is saved.
             </p>
           </div>
           <Switch
@@ -241,8 +294,40 @@ export function ShortcutSettings() {
                 <option value="toggle">Press once to start, again to stop</option>
               </select>
             </div>
+            <label className="flex items-start gap-3 text-sm text-gray-700">
+              <Switch
+                checked={settings.dictationTidy}
+                disabled={busy}
+                onCheckedChange={(checked) => save({ ...settings, dictationTidy: checked })}
+              />
+              <span>
+                <span className="font-medium text-gray-900">Tidy up what I say</span>
+                <br />
+                Drops "um" and "uh" and stuttered words. Say "scratch that" to throw away the sentence you just said.
+                Instant.
+              </span>
+            </label>
+            <label className="flex items-start gap-3 text-sm text-gray-700">
+              <Switch
+                checked={settings.dictationPolish}
+                disabled={busy}
+                onCheckedChange={(checked) => save({ ...settings, dictationPolish: checked })}
+              />
+              <span>
+                <span className="font-medium text-gray-900">Polish with the local notes model (experimental)</span>
+                <br />
+                Also fixes grammar and self-corrections, on this computer. Adds a few seconds, and needs the notes
+                model from Settings, Summary. If the model changes too much, you get the unpolished text.
+              </span>
+            </label>
           </>
         )}
+
+        <VocabularyEditor
+          lines={settings.vocabulary}
+          disabled={busy}
+          onSave={(lines) => save({ ...settings, vocabulary: lines }, "Your words are saved")}
+        />
 
         <KeyRow
           label="Start or stop a call recording"

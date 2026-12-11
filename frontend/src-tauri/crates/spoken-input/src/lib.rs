@@ -7,6 +7,7 @@
 
 pub mod combo;
 pub mod sound;
+pub mod text;
 
 #[cfg(windows)]
 #[path = "windows.rs"]

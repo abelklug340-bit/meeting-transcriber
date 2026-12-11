@@ -1,0 +1,73 @@
+{
+  "name": "Insurance sales call",
+  "description": "Client situation, current coverage, health details mentioned, plans and prices quoted, objections, what was disclosed, next step and a follow-up message.",
+  "sections": [
+    {
+      "title": "Outcome",
+      "instruction": "One or two sentences on where this client stands after the call: enrolled, quoted, thinking it over, not a fit, or needs a follow-up. Use only what was said in the transcript.",
+      "format": "paragraph"
+    },
+    {
+      "title": "Client and household",
+      "instruction": "Who was on the call and who the coverage is for: ages, dependants, location and employment, only as stated on the call. After each point, cite where it was said as [mm:ss].",
+      "format": "list"
+    },
+    {
+      "title": "Current coverage",
+      "instruction": "What coverage they have now, with which carrier, what they pay, and what they like or dislike about it. Write 'Not discussed' if nothing was said. After each point, cite where it was said as [mm:ss].",
+      "format": "list"
+    },
+    {
+      "title": "Needs and concerns",
+      "instruction": "What they want covered or fixed, in order of how much they stressed it. After each point, cite where it was said as [mm:ss].",
+      "format": "list"
+    },
+    {
+      "title": "Health details mentioned",
+      "instruction": "Conditions, medications, doctors or upcoming procedures the client mentioned, exactly as they said them. Do not infer or add anything. Write 'None mentioned' if nothing was said. After each point, cite where it was said as [mm:ss].",
+      "format": "list"
+    },
+    {
+      "title": "Budget",
+      "instruction": "What they said they can pay or want to pay, and how firm that sounded. Write 'Not discussed' if nothing was said. After each point, cite where it was said as [mm:ss].",
+      "format": "list"
+    },
+    {
+      "title": "Plans and prices quoted",
+      "instruction": "Each plan or product discussed, with carrier, premium, deductible and any other numbers quoted. Copy every number exactly as spoken. After each point, cite where it was said as [mm:ss].",
+      "format": "list",
+      "item_format": "| **Plan** | **Carrier** | **Premium** | **Other numbers** | **Time** |\n| --- | --- | --- | --- | --- |"
+    },
+    {
+      "title": "Objections and concerns",
+      "instruction": "Each objection, how it was answered, and whether it looked resolved. After each point, cite where it was said as [mm:ss].",
+      "format": "list"
+    },
+    {
+      "title": "Disclosures heard on the call",
+      "instruction": "List any recording notice, consent, or required statement that was actually spoken on the call, and by whom. If none was spoken, write 'None heard on the call'. Do not judge whether the call was compliant. After each point, cite where it was said as [mm:ss].",
+      "format": "list"
+    },
+    {
+      "title": "Commitments",
+      "instruction": "Every promise made by either side, with its date. After each point, cite where it was said as [mm:ss].",
+      "format": "list",
+      "item_format": "| **Who** | **Commitment** | **By when** | **Time** |\n| --- | --- | --- | --- |"
+    },
+    {
+      "title": "Next step",
+      "instruction": "The single agreed next step and its date. If none was agreed, say so plainly.",
+      "format": "paragraph"
+    },
+    {
+      "title": "CRM update",
+      "instruction": "Suggested lead status, next follow-up date, and a two-line summary for the record.",
+      "format": "list"
+    },
+    {
+      "title": "Follow-up message",
+      "instruction": "A short, natural follow-up message to the client confirming the next step. No sales pressure, no invented details, and no health details.",
+      "format": "paragraph"
+    }
+  ]
+}

@@ -5,7 +5,7 @@ import { OnboardingContainer } from '../OnboardingContainer';
 import { useOnboarding } from '@/contexts/OnboardingContext';
 
 export function WelcomeStep() {
-  const { goNext } = useOnboarding();
+  const { goToStep } = useOnboarding();
 
   const features = [
     {
@@ -14,7 +14,7 @@ export function WelcomeStep() {
     },
     {
       icon: Sparkles,
-      title: 'Intelligent summaries & insights',
+      title: 'Call notes and hold-a-key dictation in one app',
     },
     {
       icon: Cpu,
@@ -53,12 +53,13 @@ export function WelcomeStep() {
         {/* CTA Section */}
         <div className="w-full max-w-xs space-y-3">
           <Button
-            onClick={goNext}
+            // The setup overview only repeats what the download screen shows.
+            onClick={() => goToStep(3)}
             className="w-full h-11 bg-gray-900 hover:bg-gray-800 text-white"
           >
             Get Started
           </Button>
-          <p className="text-xs text-center text-gray-500">Takes less than 3 minutes</p>
+          <p className="text-xs text-center text-gray-500">One download, then you try it</p>
         </div>
       </div>
     </OnboardingContainer>
