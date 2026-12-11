@@ -20,7 +20,7 @@ body {
   display: none !important;
 }
 
-.pill,
+.capsule,
 .prompt {
   color: #fff;
   background: rgba(24, 24, 44, 0.86);
@@ -28,52 +28,79 @@ body {
   box-shadow: 0 6px 22px rgba(20, 20, 60, 0.35);
 }
 
-.pill {
+/* The dictation capsule: the SpOken mark with the voice bars under it. */
+.capsule {
+  box-sizing: border-box;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
-  max-width: 300px;
-  padding: 10px 18px;
-  border-radius: 999px;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.25;
+  justify-content: center;
+  gap: 14px;
+  width: 56px;
+  height: 132px;
+  border-radius: 28px;
+  background: linear-gradient(160deg, rgba(38, 38, 72, 0.9), rgba(20, 20, 40, 0.9));
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+  animation: in-right 0.16s ease-out both;
+}
+.side-left .capsule { animation-name: in-left; }
+.side-bottom .capsule {
+  flex-direction: row;
+  width: 132px;
+  height: 56px;
+  animation-name: in-bottom;
+}
+.capsule.out { animation: out-right 0.15s ease-in both; }
+.side-left .capsule.out { animation-name: out-left; }
+.side-bottom .capsule.out { animation-name: out-bottom; }
+
+@keyframes in-right { from { opacity: 0; transform: translateX(28px); } }
+@keyframes in-left { from { opacity: 0; transform: translateX(-28px); } }
+@keyframes in-bottom { from { opacity: 0; transform: translateY(24px); } }
+@keyframes out-right { to { opacity: 0; transform: translateX(28px); } }
+@keyframes out-left { to { opacity: 0; transform: translateX(-28px); } }
+@keyframes out-bottom { to { opacity: 0; transform: translateY(24px); } }
+
+.capsule.listening,
+.capsule.preview {
+  border-color: rgba(167, 139, 250, 0.6);
+  box-shadow: 0 6px 22px rgba(20, 20, 60, 0.35), 0 0 18px rgba(129, 140, 248, 0.45);
+}
+.capsule.done { border-color: rgba(110, 231, 183, 0.6); }
+
+.mark {
+  flex: none;
+  width: 26px;
+  height: 26px;
 }
 
 .icon {
   flex: none;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 3px;
-  height: 18px;
+  width: 30px;
+  height: 30px;
 }
 
-/* Listening: five bars that rise and fall. */
+/* Listening: five bars whose height follows the voice (set from overlay.js). */
 .icon i {
   display: block;
-  width: 3px;
-  height: 6px;
+  width: 3.5px;
+  height: 4px;
   border-radius: 2px;
   background: linear-gradient(180deg, #7dd3fc, #a78bfa);
-  animation: bar 0.9s ease-in-out infinite;
-}
-.icon i:nth-child(2) { animation-delay: 0.1s; }
-.icon i:nth-child(3) { animation-delay: 0.2s; }
-.icon i:nth-child(4) { animation-delay: 0.3s; }
-.icon i:nth-child(5) { animation-delay: 0.4s; }
-
-@keyframes bar {
-  0%, 100% { height: 5px; }
-  50% { height: 18px; }
+  transition: height 0.09s ease-out;
 }
 
-/* Working: a spinning ring. */
+/* Transcribing: a spinning ring. */
 .icon b {
   display: block;
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.25);
+  border: 2.5px solid rgba(255, 255, 255, 0.22);
   border-top-color: #a78bfa;
   animation: spin 0.8s linear infinite;
 }
@@ -82,13 +109,52 @@ body {
   to { transform: rotate(360deg); }
 }
 
-.icon u {
+/* Done: a tick. */
+.icon s {
   display: block;
   width: 9px;
-  height: 9px;
+  height: 16px;
+  margin-top: -5px;
+  border: solid #6ee7b7;
+  border-width: 0 3px 3px 0;
+  border-radius: 1px;
+  transform: rotate(45deg);
+  animation: pop 0.18s ease-out both;
+}
+
+@keyframes pop {
+  from { opacity: 0; transform: rotate(45deg) scale(0.5); }
+}
+
+.icon u {
+  display: block;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: #fbbf24;
 }
+
+.message {
+  display: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+/* Something went wrong: the capsule widens to say what. */
+.capsule.error,
+.side-bottom .capsule.error {
+  flex-direction: row;
+  gap: 10px;
+  width: auto;
+  max-width: 316px;
+  height: auto;
+  min-height: 56px;
+  padding: 10px 18px 10px 14px;
+  border-color: rgba(251, 191, 36, 0.5);
+}
+.capsule.error .icon { width: 12px; }
+.capsule.error .message { display: block; }
 
 .prompt {
   box-sizing: border-box;

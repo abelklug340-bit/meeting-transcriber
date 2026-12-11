@@ -14,6 +14,7 @@ import {
   onKeyCaptured,
   openInputPermissionSettings,
   previewChime,
+  previewOverlay,
   saveInputSettings,
 } from "@/lib/inputSettings"
 
@@ -253,6 +254,32 @@ export function ShortcutSettings() {
           onClear={() => save({ ...settings, recordKeys: [] }, "Key cleared")}
           onCancel={stopCapture}
         />
+
+        <div>
+          <div className="font-medium text-gray-900">Dictation indicator</div>
+          <p className="text-sm text-gray-600">
+            A small capsule that slides in while you dictate and moves with your voice. It never takes the
+            keyboard or the mouse.
+          </p>
+          <div className="flex flex-wrap items-center gap-2 mt-2">
+            <select
+              aria-label="Indicator position"
+              value={settings.overlayPosition}
+              disabled={busy}
+              onChange={(event) =>
+                save({ ...settings, overlayPosition: event.target.value as typeof settings.overlayPosition })
+              }
+              className="px-3 py-2 text-sm border border-gray-300 rounded-md bg-white"
+            >
+              <option value="right">Right edge</option>
+              <option value="left">Left edge</option>
+              <option value="bottom">Bottom centre</option>
+            </select>
+            <button className={buttonClass} onClick={() => previewOverlay().catch(() => undefined)}>
+              Show it
+            </button>
+          </div>
+        </div>
 
         <div className="flex items-start justify-between gap-4">
           <div>

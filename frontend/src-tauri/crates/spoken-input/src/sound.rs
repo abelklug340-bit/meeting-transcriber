@@ -173,6 +173,21 @@ pub fn split_at_quiet(samples: &[f32], rate: u32, max_s: f32, search_s: f32) -> 
     pieces
 }
 
+/// How loud a stretch of microphone audio is, from 0 (silence) to 1 (a raised
+/// voice). Follows loudness the way the ear does, so quiet speech still shows.
+pub fn voice_level(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let mean_square = samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32;
+    if !mean_square.is_finite() || mean_square <= 0.0 {
+        return 0.0;
+    }
+    let decibels = 10.0 * mean_square.log10();
+    // Room noise sits near -55 dB; a clear voice near the microphone around -15 dB.
+    ((decibels + 52.0) / 38.0).clamp(0.0, 1.0)
+}
+
 /// A 16-bit mono WAV file, for previews.
 pub fn wav_bytes(samples: &[f32], rate: u32) -> Vec<u8> {
     let data_len = (samples.len() * 2) as u32;
@@ -198,6 +213,21 @@ pub fn wav_bytes(samples: &[f32], rate: u32) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn voice_level_tracks_loudness() {
+        let tone = |amplitude: f32| -> Vec<f32> {
+            (0..3200).map(|i| amplitude * (i as f32 * 0.2).sin()).collect()
+        };
+        assert_eq!(voice_level(&[]), 0.0);
+        assert_eq!(voice_level(&vec![0.0; 3200]), 0.0);
+        assert_eq!(voice_level(&tone(0.001)), 0.0, "room noise shows nothing");
+        let (quiet, normal, loud) = (voice_level(&tone(0.02)), voice_level(&tone(0.1)), voice_level(&tone(0.5)));
+        assert!(quiet > 0.1 && quiet < normal && normal < loud, "{quiet} {normal} {loud}");
+        assert!(normal > 0.5 && loud <= 1.0);
+        assert_eq!(voice_level(&tone(4.0)), 1.0);
+        assert_eq!(voice_level(&[f32::NAN, 0.5]), 0.0);
+    }
 
     #[test]
     fn chimes_are_short_quiet_and_click_free() {

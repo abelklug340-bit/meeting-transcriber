@@ -29,6 +29,8 @@ pub struct InputSettings {
     pub chimes: bool,
     pub chime_style: u8,
     pub call_detect: bool,
+    /// Where the dictation capsule appears: "right", "left" or "bottom".
+    pub overlay_position: String,
     /// Applications the "call detected" prompt should stay quiet for.
     pub ignored_apps: Vec<String>,
 }
@@ -51,6 +53,7 @@ impl Default for InputSettings {
             chimes: true,
             chime_style: spoken_input::sound::DEFAULT_CHIME_STYLE,
             call_detect: true,
+            overlay_position: overlay::DEFAULT_POSITION.into(),
             ignored_apps: Vec::new(),
         }
     }
@@ -241,6 +244,9 @@ pub fn input_set_settings(app: AppHandle, settings: InputSettings) -> Result<Inp
     if !spoken_input::sound::CHIME_STYLES.iter().any(|(id, _)| *id == next.chime_style) {
         next.chime_style = spoken_input::sound::DEFAULT_CHIME_STYLE;
     }
+    if !overlay::POSITIONS.contains(&next.overlay_position.as_str()) {
+        next.overlay_position = overlay::DEFAULT_POSITION.into();
+    }
     next.ignored_apps.sort();
     next.ignored_apps.dedup();
 
@@ -282,6 +288,15 @@ pub async fn input_play_chime(style: Option<u8>, start: bool, only_if_enabled: O
     tauri::async_runtime::spawn_blocking(move || dictation::play_chime_blocking(style, start))
         .await
         .map_err(|e| e.to_string())
+}
+
+/// Show the dictation capsule for a moment, so a position can be chosen
+/// without dictating.
+#[tauri::command]
+pub fn input_preview_overlay(app: AppHandle) {
+    if !dictation::is_active() {
+        overlay::flash_pill(&app, "preview", "", 2200);
+    }
 }
 
 /// Open the system page where the permission for listening to keys is granted.

@@ -70,6 +70,8 @@ struct Listening {
     buffer: Arc<Mutex<Vec<f32>>>,
     rate: u32,
     since: Instant,
+    /// Cleared to stop the thread that feeds the overlay's voice bars.
+    meter: Arc<AtomicBool>,
 }
 
 pub fn start_worker(app: AppHandle) {
@@ -147,11 +149,37 @@ fn begin(app: &AppHandle) -> Option<Listening> {
     }
     // Only keep audio from after the chime, so the chime is never transcribed.
     armed.store(true, Ordering::SeqCst);
-    Some(Listening { _stream: stream, buffer, rate, since: Instant::now() })
+    let meter = Arc::new(AtomicBool::new(true));
+    start_meter(app.clone(), Arc::downgrade(&buffer), rate, meter.clone());
+    Some(Listening { _stream: stream, buffer, rate, since: Instant::now(), meter })
+}
+
+/// Tells the overlay how loud the voice is, about 15 times a second, until
+/// `on` is cleared or the recording buffer is gone.
+fn start_meter(app: AppHandle, buffer: std::sync::Weak<Mutex<Vec<f32>>>, rate: u32, on: Arc<AtomicBool>) {
+    let window = (rate / 15).max(1) as usize;
+    let spawned = std::thread::Builder::new().name("spoken-meter".into()).spawn(move || {
+        while on.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(66));
+            let Some(buffer) = buffer.upgrade() else { break };
+            let level = match buffer.lock() {
+                Ok(samples) => sound::voice_level(&samples[samples.len().saturating_sub(window)..]),
+                Err(_) => break,
+            };
+            if !on.load(Ordering::Relaxed) {
+                break;
+            }
+            overlay::level(&app, level);
+        }
+    });
+    if let Err(error) = spawned {
+        log::warn!("Could not start the voice meter: {}", error);
+    }
 }
 
 fn finish(app: &AppHandle, session: Listening) {
-    let Listening { _stream, buffer, rate, .. } = session;
+    let Listening { _stream, buffer, rate, meter, .. } = session;
+    meter.store(false, Ordering::SeqCst);
     drop(_stream);
     let samples = buffer.lock().map(|mut b| std::mem::take(&mut *b)).unwrap_or_default();
     if (samples.len() as f32) < MIN_SECONDS * rate as f32 {
@@ -182,10 +210,10 @@ fn finish(app: &AppHandle, session: Listening) {
     match paste(&text) {
         Ok(()) => {
             let settings = crate::hotkeys::settings();
+            overlay::flash_pill(app, "done", "", 650);
             if settings.chimes {
                 play(&sound::chime(settings.chime_style, false));
             }
-            overlay::hide(app);
         }
         Err(error) => {
             log::error!("Dictation could not paste: {}", error);

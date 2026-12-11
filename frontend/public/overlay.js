@@ -10,9 +10,31 @@
 
   var ICONS = {
     listening: '<i></i><i></i><i></i><i></i><i></i>',
+    preview: '<i></i><i></i><i></i><i></i><i></i>',
     working: '<b></b>',
+    done: '<s></s>',
     error: '<u></u>',
   };
+  // The middle bars reach higher, like a voice.
+  var REACH = [0.55, 0.85, 1, 0.8, 0.5];
+  var kindNow = '';
+  var previewTimer = null;
+
+  function setBars(level) {
+    var bars = pillIcon.getElementsByTagName('i');
+    for (var n = 0; n < bars.length; n++) {
+      // A little variation per bar so they do not move as one block.
+      var wobble = 0.75 + Math.random() * 0.25;
+      bars[n].style.height = (4 + 24 * level * REACH[n] * wobble).toFixed(1) + 'px';
+    }
+  }
+
+  function stopPreview() {
+    if (previewTimer) {
+      clearInterval(previewTimer);
+      previewTimer = null;
+    }
+  }
 
   function answer(value) {
     var internals = window.__TAURI_INTERNALS__;
@@ -26,13 +48,46 @@
   never.addEventListener('click', function () { answer('never'); });
 
   window.spokenOverlay = {
-    pill: function (kind, text) {
+    pill: function (kind, text, side) {
+      stopPreview();
       prompt.hidden = true;
+      document.body.className = 'side-' + (side || 'right');
+      // Only slide in when it was not already showing.
+      var fresh = pill.hidden || pill.classList.contains('out');
+      pill.className = 'capsule ' + kind;
+      if (fresh) {
+        pill.style.animation = 'none';
+        void pill.offsetWidth;
+        pill.style.animation = '';
+      } else {
+        pill.style.animation = 'none';
+      }
+      kindNow = kind;
       pillIcon.innerHTML = ICONS[kind] || '';
-      pillText.textContent = text;
+      pillText.textContent = text || '';
       pill.hidden = false;
+      if (kind === 'preview') {
+        var started = Date.now();
+        previewTimer = setInterval(function () {
+          var t = (Date.now() - started) / 1000;
+          setBars(Math.max(0, 0.55 + 0.4 * Math.sin(t * 7) * Math.sin(t * 2.3)));
+        }, 70);
+      }
+    },
+    // How loud the voice is, 0 to 1. Sent about 15 times a second while listening.
+    level: function (value) {
+      if (kindNow === 'listening') setBars(value);
+    },
+    // Slide away; the app hides the window right after.
+    out: function () {
+      stopPreview();
+      kindNow = '';
+      pill.style.animation = '';
+      pill.classList.add('out');
     },
     prompt: function (source, canIgnore) {
+      stopPreview();
+      kindNow = '';
       pill.hidden = true;
       promptText.textContent = source + ' is using your microphone. Record this call?';
       never.hidden = !canIgnore;

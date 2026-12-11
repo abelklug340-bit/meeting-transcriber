@@ -14,6 +14,7 @@ export interface InputSettings {
   chimes: boolean;
   chimeStyle: number;
   callDetect: boolean;
+  overlayPosition: 'right' | 'left' | 'bottom';
   ignoredApps: string[];
 }
 
@@ -50,6 +51,9 @@ export const onKeyCaptured = (handler: (captured: CapturedKey) => void): Promise
 
 export const previewChime = (style: number, start: boolean) =>
   invoke<void>('input_play_chime', { style, start });
+
+/** Shows the dictation capsule for a moment at its current position. */
+export const previewOverlay = () => invoke<void>('input_preview_overlay');
 
 /** The chime before a call recording starts; silent when sounds are off. */
 export async function playRecordingStartChime(): Promise<void> {

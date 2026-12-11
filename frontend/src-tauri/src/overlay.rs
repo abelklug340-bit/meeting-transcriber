@@ -1,13 +1,24 @@
 //! A small always-on-top window that never takes the keyboard. It shows the
-//! dictation indicator and the "call detected" prompt.
+//! dictation indicator (a capsule on the side of the screen) and the
+//! "call detected" prompt.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 const LABEL: &str = "overlay";
-const PILL_SIZE: (f64, f64) = (340.0, 64.0);
+/// The capsule is 56 x 132; the window is larger so its shadow and slide fit.
+const CAPSULE_SIZE: (f64, f64) = (96.0, 180.0);
+/// The same capsule lying down, for the bottom of the screen.
+const CAPSULE_FLAT_SIZE: (f64, f64) = (180.0, 96.0);
+/// Wide enough for a sentence, used when something went wrong.
+const MESSAGE_SIZE: (f64, f64) = (340.0, 84.0);
 const PROMPT_SIZE: (f64, f64) = (400.0, 150.0);
+/// How long the slide-out animation in overlay.css takes, plus a little.
+const SLIDE_OUT_MS: u64 = 180;
+
+pub const POSITIONS: [&str; 3] = ["right", "left", "bottom"];
+pub const DEFAULT_POSITION: &str = "right";
 
 /// Bumped on every change so a delayed hide never hides something newer.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -18,7 +29,7 @@ pub fn create(app: &AppHandle) {
     }
     let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("overlay.html".into()))
         .title("SpOken")
-        .inner_size(PILL_SIZE.0, PILL_SIZE.1)
+        .inner_size(CAPSULE_SIZE.0, CAPSULE_SIZE.1)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -38,14 +49,36 @@ pub fn create(app: &AppHandle) {
     }
 }
 
-fn place(window: &WebviewWindow, size: (f64, f64)) {
+/// Where the top-left corner of a window of `size` goes, in physical pixels.
+/// `area` is the usable part of the screen as (x, y, width, height).
+fn corner(area: (f64, f64, f64, f64), size: (f64, f64), scale: f64, side: &str) -> (f64, f64) {
+    let (width, height) = (size.0 * scale, size.1 * scale);
+    let centred_x = area.0 + (area.2 - width) / 2.0;
+    let centred_y = area.1 + (area.3 - height) / 2.0;
+    match side {
+        "left" => (area.0 + 4.0 * scale, centred_y),
+        "bottom" => (centred_x, area.1 + area.3 - height - 36.0 * scale),
+        _ => (area.0 + area.2 - width - 4.0 * scale, centred_y),
+    }
+}
+
+fn place(window: &WebviewWindow, size: (f64, f64), side: &str) {
     let _ = window.set_size(LogicalSize::new(size.0, size.1));
-    if let Ok(Some(monitor)) = window.primary_monitor() {
-        let scale = monitor.scale_factor();
-        let screen = monitor.size();
-        let origin = monitor.position();
-        let x = origin.x as f64 + (screen.width as f64 - size.0 * scale) / 2.0;
-        let y = origin.y as f64 + screen.height as f64 - (size.1 + 96.0) * scale;
+    // The screen the pointer is on, so the capsule shows where the user is working.
+    let monitor = window
+        .cursor_position()
+        .ok()
+        .and_then(|point| window.monitor_from_point(point.x, point.y).ok().flatten())
+        .or_else(|| window.primary_monitor().ok().flatten());
+    if let Some(monitor) = monitor {
+        let work = monitor.work_area();
+        let area = (
+            work.position.x as f64,
+            work.position.y as f64,
+            work.size.width as f64,
+            work.size.height as f64,
+        );
+        let (x, y) = corner(area, size, monitor.scale_factor(), side);
         let _ = window.set_position(PhysicalPosition::new(x as i32, y as i32));
     }
 }
@@ -54,20 +87,42 @@ fn js_string(text: &str) -> String {
     serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into())
 }
 
-/// Show the dictation indicator. `kind` is "listening", "working", "done" or "error".
+fn position() -> String {
+    crate::hotkeys::settings().overlay_position
+}
+
+/// Show the dictation indicator. `kind` is "listening", "working", "done",
+/// "preview" or "error"; only "error" shows `text`.
 pub fn show_pill(app: &AppHandle, kind: &str, text: &str) -> u64 {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     if let Some(window) = app.get_webview_window(LABEL) {
+        let side = position();
+        let size = match (kind, side.as_str()) {
+            ("error", _) => MESSAGE_SIZE,
+            (_, "bottom") => CAPSULE_FLAT_SIZE,
+            _ => CAPSULE_SIZE,
+        };
         let _ = window.set_ignore_cursor_events(true);
+        place(&window, size, &side);
         let _ = window.eval(&format!(
-            "window.spokenOverlay && window.spokenOverlay.pill({}, {})",
+            "window.spokenOverlay && window.spokenOverlay.pill({}, {}, {})",
             js_string(kind),
-            js_string(text)
+            js_string(text),
+            js_string(&side)
         ));
-        place(&window, PILL_SIZE);
         let _ = window.show();
     }
     generation
+}
+
+/// How loud the voice is right now, from 0 to 1. Moves the capsule's bars.
+pub fn level(app: &AppHandle, level: f32) {
+    if let Some(window) = app.get_webview_window(LABEL) {
+        let _ = window.eval(&format!(
+            "window.spokenOverlay && window.spokenOverlay.level({:.3})",
+            level.clamp(0.0, 1.0)
+        ));
+    }
 }
 
 /// Show the indicator, then hide it after `millis` unless something newer replaced it.
@@ -81,22 +136,28 @@ pub fn show_prompt(app: &AppHandle, source: &str, can_ignore: bool) -> u64 {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.set_ignore_cursor_events(false);
+        place(&window, PROMPT_SIZE, "bottom");
         let _ = window.eval(&format!(
             "window.spokenOverlay && window.spokenOverlay.prompt({}, {})",
             js_string(source),
             can_ignore
         ));
-        place(&window, PROMPT_SIZE);
         let _ = window.show();
     }
     generation
 }
 
+/// Slide the overlay away, then hide the window.
 pub fn hide(app: &AppHandle) {
-    GENERATION.fetch_add(1, Ordering::SeqCst);
-    if let Some(window) = app.get_webview_window(LABEL) {
-        let _ = window.hide();
-    }
+    let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let Some(window) = app.get_webview_window(LABEL) else { return };
+    let _ = window.eval("window.spokenOverlay && window.spokenOverlay.out()");
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(SLIDE_OUT_MS));
+        if GENERATION.load(Ordering::SeqCst) == generation {
+            let _ = window.hide();
+        }
+    });
 }
 
 pub fn hide_later(app: &AppHandle, generation: u64, millis: u64) {
@@ -104,9 +165,40 @@ pub fn hide_later(app: &AppHandle, generation: u64, millis: u64) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(millis));
         if GENERATION.load(Ordering::SeqCst) == generation {
-            if let Some(window) = app.get_webview_window(LABEL) {
-                let _ = window.hide();
-            }
+            hide(&app);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCREEN: (f64, f64, f64, f64) = (0.0, 0.0, 1920.0, 1040.0);
+
+    #[test]
+    fn capsule_hugs_the_chosen_edge_and_stays_on_screen() {
+        for scale in [1.0, 1.5, 2.0] {
+            for (side, size) in [("right", CAPSULE_SIZE), ("left", CAPSULE_SIZE), ("bottom", CAPSULE_FLAT_SIZE)] {
+                let (x, y) = corner(SCREEN, size, scale, side);
+                assert!(x >= 0.0 && x + size.0 * scale <= SCREEN.2, "{side} at {scale}: x {x}");
+                assert!(y >= 0.0 && y + size.1 * scale <= SCREEN.3, "{side} at {scale}: y {y}");
+            }
+            let (right, _) = corner(SCREEN, CAPSULE_SIZE, scale, "right");
+            let (left, _) = corner(SCREEN, CAPSULE_SIZE, scale, "left");
+            assert!(left < 10.0 * scale && right > SCREEN.2 - (CAPSULE_SIZE.0 + 10.0) * scale);
+        }
+    }
+
+    #[test]
+    fn a_second_screen_keeps_its_own_offset() {
+        let second = (1920.0, 200.0, 1280.0, 720.0);
+        let (x, y) = corner(second, CAPSULE_SIZE, 1.0, "right");
+        assert!(x > 1920.0 && x < 3200.0 && y > 200.0 && y < 920.0);
+    }
+
+    #[test]
+    fn an_unknown_position_falls_back_to_the_right_edge() {
+        assert_eq!(corner(SCREEN, CAPSULE_SIZE, 1.0, "nonsense"), corner(SCREEN, CAPSULE_SIZE, 1.0, "right"));
+    }
 }
