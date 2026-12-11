@@ -23,9 +23,9 @@ body {
 .capsule,
 .prompt {
   color: #fff;
-  background: rgba(24, 24, 44, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: 0 6px 22px rgba(20, 20, 60, 0.35);
+  background: rgba(13, 14, 22, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 4px 14px rgba(0, 0, 10, 0.40);
 }
 
 /* The dictation capsule: the SpOken mark with the voice bars under it. */
@@ -35,11 +35,11 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  width: 56px;
-  height: 132px;
-  border-radius: 28px;
-  background: linear-gradient(160deg, rgba(38, 38, 72, 0.9), rgba(20, 20, 40, 0.9));
+  gap: 7px;
+  width: 30px;
+  height: 68px;
+  border-radius: 15px;
+  background: linear-gradient(160deg, rgba(20, 21, 32, 0.94), rgba(9, 10, 16, 0.94));
   overflow: hidden;
   transition: width 0.18s ease, height 0.18s ease, gap 0.18s ease, opacity 0.18s ease, box-shadow 0.2s ease,
     border-color 0.2s ease;
@@ -47,53 +47,53 @@ body {
 }
 
 /* The capsule sits against its edge of the screen. */
-body.side-right { justify-content: flex-end; padding-right: 10px; }
-body.side-left { justify-content: flex-start; padding-left: 10px; }
-body.side-bottom { align-items: flex-end; padding-bottom: 10px; }
+body.side-right { justify-content: flex-end; padding-right: 8px; }
+body.side-left { justify-content: flex-start; padding-left: 8px; }
+body.side-bottom { align-items: flex-end; padding-bottom: 8px; }
 body.wide { justify-content: center; align-items: center; padding: 0; }
 body { box-sizing: border-box; }
 
 /* Idle: a small see-through circle, out of the way until the key is held. */
 .capsule.idle,
 .side-bottom .capsule.idle {
-  width: 30px;
-  height: 30px;
+  width: 22px;
+  height: 22px;
   gap: 0;
   opacity: 0.45;
-  box-shadow: 0 2px 8px rgba(20, 20, 60, 0.25);
+  box-shadow: 0 2px 6px rgba(0, 0, 10, 0.25);
 }
 .capsule.idle .icon { display: none; }
-.capsule.idle .mark { width: 18px; height: 18px; }
+.capsule.idle .mark { width: 13px; height: 13px; }
 .mark { transition: width 0.18s ease, height 0.18s ease; }
 .side-left .capsule { animation-name: in-left; }
 .side-bottom .capsule {
   flex-direction: row;
-  width: 132px;
-  height: 56px;
+  width: 68px;
+  height: 30px;
   animation-name: in-bottom;
 }
 .capsule.out { animation: out-right 0.15s ease-in both; }
 .side-left .capsule.out { animation-name: out-left; }
 .side-bottom .capsule.out { animation-name: out-bottom; }
 
-@keyframes in-right { from { opacity: 0; transform: translateX(28px); } }
-@keyframes in-left { from { opacity: 0; transform: translateX(-28px); } }
-@keyframes in-bottom { from { opacity: 0; transform: translateY(24px); } }
-@keyframes out-right { to { opacity: 0; transform: translateX(28px); } }
-@keyframes out-left { to { opacity: 0; transform: translateX(-28px); } }
-@keyframes out-bottom { to { opacity: 0; transform: translateY(24px); } }
+@keyframes in-right { from { opacity: 0; transform: translateX(18px); } }
+@keyframes in-left { from { opacity: 0; transform: translateX(-18px); } }
+@keyframes in-bottom { from { opacity: 0; transform: translateY(16px); } }
+@keyframes out-right { to { opacity: 0; transform: translateX(18px); } }
+@keyframes out-left { to { opacity: 0; transform: translateX(-18px); } }
+@keyframes out-bottom { to { opacity: 0; transform: translateY(16px); } }
 
 .capsule.listening,
 .capsule.preview {
-  border-color: rgba(167, 139, 250, 0.6);
-  box-shadow: 0 6px 22px rgba(20, 20, 60, 0.35), 0 0 18px rgba(129, 140, 248, 0.45);
+  border-color: rgba(99, 102, 241, 0.55);
+  box-shadow: 0 4px 14px rgba(0, 0, 10, 0.40), 0 0 10px rgba(79, 70, 229, 0.30);
 }
 .capsule.done { border-color: rgba(110, 231, 183, 0.6); }
 
 .mark {
   flex: none;
-  width: 26px;
-  height: 26px;
+  width: 14px;
+  height: 14px;
 }
 
 .icon {
@@ -101,29 +101,29 @@ body { box-sizing: border-box; }
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  width: 30px;
-  height: 30px;
+  gap: 1.5px;
+  width: 18px;
+  height: 16px;
 }
 
 /* Listening: five bars whose height follows the voice (set from overlay.js). */
 .icon i {
   display: block;
-  width: 3.5px;
-  height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(180deg, #7dd3fc, #a78bfa);
+  width: 2px;
+  height: 2.5px;
+  border-radius: 1px;
+  background: linear-gradient(180deg, #60a5fa, #6366f1);
   transition: height 0.09s ease-out;
 }
 
 /* Transcribing: a spinning ring. */
 .icon b {
   display: block;
-  width: 18px;
-  height: 18px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  border: 2.5px solid rgba(255, 255, 255, 0.22);
-  border-top-color: #a78bfa;
+  border: 1.75px solid rgba(255, 255, 255, 0.20);
+  border-top-color: #818cf8;
   animation: spin 0.8s linear infinite;
 }
 
@@ -134,11 +134,11 @@ body { box-sizing: border-box; }
 /* Done: a tick. */
 .icon s {
   display: block;
-  width: 9px;
-  height: 16px;
-  margin-top: -5px;
-  border: solid #6ee7b7;
-  border-width: 0 3px 3px 0;
+  width: 5px;
+  height: 9px;
+  margin-top: -3px;
+  border: solid #34d399;
+  border-width: 0 2px 2px 0;
   border-radius: 1px;
   transform: rotate(45deg);
   animation: pop 0.18s ease-out both;
@@ -173,9 +173,11 @@ body { box-sizing: border-box; }
   height: auto;
   min-height: 56px;
   padding: 10px 18px 10px 14px;
+  border-radius: 28px;
   border-color: rgba(251, 191, 36, 0.5);
 }
-.capsule.error .icon { width: 12px; }
+.capsule.error .mark { width: 26px; height: 26px; }
+.capsule.error .icon { width: 12px; height: 30px; }
 .capsule.error .message { display: block; }
 
 .prompt {

@@ -25,7 +25,7 @@
     for (var n = 0; n < bars.length; n++) {
       // A little variation per bar so they do not move as one block.
       var wobble = 0.75 + Math.random() * 0.25;
-      bars[n].style.height = (4 + 24 * level * REACH[n] * wobble).toFixed(1) + 'px';
+      bars[n].style.height = (2.5 + 12.5 * level * REACH[n] * wobble).toFixed(1) + 'px';
     }
   }
 

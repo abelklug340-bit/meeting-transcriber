@@ -58,16 +58,83 @@ fn render(notes: &[Note]) -> Vec<f32> {
     out
 }
 
-/// A deep knock like a heavy keyboard switch: a low body whose pitch drops
-/// quickly, a short woody overtone so it carries on small speakers, and a few
-/// milliseconds of noise for the strike. `creamy` rounds it off: a softer
-/// attack, far less strike and overtone, and a slightly longer, mellower tail.
-fn thock(body_hz: f32, knock_hz: f32, creamy: bool) -> Vec<f32> {
+/// The shape of a "thock": a deep knock like a heavy keyboard switch. A low
+/// body whose pitch drops quickly, a short woody overtone so it carries on
+/// small speakers, and a few milliseconds of noise for the strike.
+#[derive(Clone, Copy)]
+struct Thock {
+    body_hz: f32,
+    knock_hz: f32,
+    length_s: f32,
+    /// Seconds to reach full level; longer is softer.
+    attack_s: f32,
+    body_decay: f32,
+    /// How fast the pitch settles.
+    drop_s: f32,
+    knock_level: f32,
+    knock_decay: f32,
+    strike_level: f32,
+    strike_smoothing: f32,
+    overtone: f32,
+}
+
+/// The plain thock: crisp strike, clear overtone.
+const PLAIN: Thock = Thock {
+    body_hz: 230.0, knock_hz: 640.0, length_s: 0.13, attack_s: 0.0015, body_decay: 0.032, drop_s: 0.03,
+    knock_level: 0.45, knock_decay: 0.011, strike_level: 0.5, strike_smoothing: 0.35, overtone: 0.3,
+};
+/// The creamy thock: a softer attack, far less strike and overtone, and a
+/// slightly longer, mellower tail.
+const CREAMY: Thock = Thock {
+    body_hz: 205.0, knock_hz: 430.0, length_s: 0.17, attack_s: 0.004, body_decay: 0.046, drop_s: 0.045,
+    knock_level: 0.16, knock_decay: 0.02, strike_level: 0.1, strike_smoothing: 0.1, overtone: 0.14,
+};
+
+impl Thock {
+    /// The same sound at another pitch: the "done" sound is lower than the "start" one.
+    fn at(self, body_hz: f32, knock_hz: f32) -> Self {
+        Self { body_hz, knock_hz, ..self }
+    }
+}
+
+/// Variations on the creamy thock to choose between by ear, as
+/// (name, start sound, done sound). Written out by `examples/render_chimes.rs`.
+pub fn creamy_thock_candidates() -> Vec<(&'static str, Vec<f32>, Vec<f32>)> {
+    let deeper = Thock { body_decay: 0.055, length_s: 0.19, ..CREAMY };
+    let rounder = Thock { attack_s: 0.007, strike_level: 0.03, knock_level: 0.08, overtone: 0.08, ..CREAMY };
+    let fuller = Thock { body_decay: 0.065, length_s: 0.22, overtone: 0.2, knock_level: 0.18, ..CREAMY };
+    let tighter = Thock {
+        length_s: 0.12, attack_s: 0.003, body_decay: 0.03, drop_s: 0.03, knock_level: 0.2, knock_decay: 0.012,
+        strike_level: 0.12, strike_smoothing: 0.15, ..CREAMY
+    };
+    let deep_round = Thock { body_decay: 0.055, length_s: 0.19, ..rounder };
+    let pair = |shape: Thock, start: (f32, f32), done: (f32, f32)| {
+        (thock(shape.at(start.0, start.1)), thock(shape.at(done.0, done.1)))
+    };
+    let normal = ((205.0, 430.0), (150.0, 330.0));
+    let low = ((150.0, 320.0), (112.0, 250.0));
+    [
+        ("0-current", CREAMY, normal),
+        ("1-deeper", deeper, low),
+        ("2-rounder", rounder, normal),
+        ("3-fuller", fuller, normal),
+        ("4-tighter", tighter, normal),
+        ("5-deep-and-round", deep_round, low),
+    ]
+    .into_iter()
+    .map(|(name, shape, (start, done))| {
+        let (a, b) = pair(shape, start, done);
+        (name, a, b)
+    })
+    .collect()
+}
+
+fn thock(shape: Thock) -> Vec<f32> {
+    let Thock {
+        body_hz, knock_hz, length_s, attack_s, body_decay, drop_s, knock_level, knock_decay, strike_level,
+        strike_smoothing, overtone,
+    } = shape;
     let rate = CHIME_RATE as f32;
-    let (length_s, attack_s, body_decay, drop_s) = if creamy { (0.17, 0.004, 0.046, 0.045) } else { (0.13, 0.0015, 0.032, 0.03) };
-    let (knock_level, knock_decay) = if creamy { (0.16, 0.02) } else { (0.45, 0.011) };
-    let (strike_level, strike_smoothing) = if creamy { (0.1, 0.1) } else { (0.5, 0.35) };
-    let overtone = if creamy { 0.14 } else { 0.3 };
     let count = (length_s * rate) as usize;
     let mut out = Vec::with_capacity(count);
     let (mut body_phase, mut knock_phase) = (0.0f32, 0.0f32);
@@ -105,11 +172,11 @@ fn pluck(hz: f32, offset_s: f32, length_s: f32, level: f32) -> Note {
 pub fn chime(style: u8, start: bool) -> Vec<f32> {
     match (style, start) {
         // Thock: a deep knock, a little higher to start and lower to finish.
-        (4, true) => thock(230.0, 640.0, false),
-        (4, false) => thock(165.0, 480.0, false),
+        (4, true) => thock(PLAIN),
+        (4, false) => thock(PLAIN.at(165.0, 480.0)),
         // Creamy thock: the same knock, rounder and softer.
-        (5, true) => thock(205.0, 430.0, true),
-        (5, false) => thock(150.0, 330.0, true),
+        (5, true) => thock(CREAMY),
+        (5, false) => thock(CREAMY.at(150.0, 330.0)),
         // Glass: two bell notes a fifth apart, rising to start and falling to finish.
         (1, true) => render(&[pluck(659.25, 0.0, 0.16, 1.0), pluck(987.77, 0.07, 0.22, 0.9)]),
         (1, false) => render(&[pluck(987.77, 0.0, 0.14, 0.8), pluck(659.25, 0.07, 0.22, 0.8)]),
@@ -242,6 +309,22 @@ mod tests {
                 assert!(sound.iter().all(|s| s.is_finite()));
             }
             assert_ne!(chime(style, true), chime(style, false));
+        }
+    }
+
+    #[test]
+    fn every_thock_candidate_is_short_quiet_and_click_free() {
+        let candidates = creamy_thock_candidates();
+        assert_eq!(candidates.len(), 6);
+        assert_eq!(candidates[0].1, chime(5, true), "candidate 0 is the sound in use");
+        for (name, start, done) in &candidates {
+            for sound in [start, done] {
+                let seconds = sound.len() as f32 / CHIME_RATE as f32;
+                assert!(seconds > 0.1 && seconds < 0.35, "{name} lasts {seconds}s");
+                let peak = sound.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+                assert!(peak > 0.2 && peak <= 0.2801, "{name} peak {peak}");
+                assert!(sound[0].abs() < 0.02 && sound[sound.len() - 1].abs() < 0.02 && sound.iter().all(|s| s.is_finite()));
+            }
         }
     }
 

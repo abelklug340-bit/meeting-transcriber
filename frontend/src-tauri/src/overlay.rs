@@ -7,10 +7,10 @@ use std::time::Duration;
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 const LABEL: &str = "overlay";
-/// The capsule is 56 x 132; the window is larger so its shadow and slide fit.
-const CAPSULE_SIZE: (f64, f64) = (96.0, 180.0);
+/// The capsule is 30 x 68; the window is larger so its shadow and slide fit.
+const CAPSULE_SIZE: (f64, f64) = (60.0, 104.0);
 /// The same capsule lying down, for the bottom of the screen.
-const CAPSULE_FLAT_SIZE: (f64, f64) = (180.0, 96.0);
+const CAPSULE_FLAT_SIZE: (f64, f64) = (104.0, 60.0);
 /// Wide enough for a sentence, used when something went wrong.
 const MESSAGE_SIZE: (f64, f64) = (340.0, 84.0);
 const PROMPT_SIZE: (f64, f64) = (400.0, 150.0);
