@@ -3,7 +3,9 @@
 import { useState, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
-import { Copy, FolderOpen, RefreshCw, Share } from 'lucide-react';
+import { Copy, CopyMinus, FolderOpen, RefreshCw, Share } from 'lucide-react';
+import { ConfirmationModal } from '@/components/ConfirmationModel/confirmation-modal';
+import { useRemoveDoubledLines } from '@/hooks/meeting-details/useRemoveDoubledLines';
 import Analytics from '@/lib/analytics';
 import { RetranscribeDialog } from './RetranscribeDialog';
 import { useConfig } from '@/contexts/ConfigContext';
@@ -32,6 +34,8 @@ export function TranscriptButtonGroup({
 }: TranscriptButtonGroupProps) {
   const { betaFeatures } = useConfig();
   const [showRetranscribeDialog, setShowRetranscribeDialog] = useState(false);
+
+  const doubled = useRemoveDoubledLines(meetingId, onRefetchTranscripts);
 
   const handleRetranscribeComplete = useCallback(async () => {
     // Refetch transcripts to show the updated data
@@ -71,6 +75,20 @@ export function TranscriptButtonGroup({
           </Button>
         )}
 
+        {meetingId && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="px-2 @[22rem]:px-3"
+            onClick={() => void doubled.check()}
+            disabled={transcriptCount === 0 || doubled.busy}
+            title="Remove lines the microphone picked up from the speakers"
+          >
+            <CopyMinus />
+            <span className="hidden @[36rem]:inline">Remove doubled lines</span>
+          </Button>
+        )}
+
         <Button
           size="sm"
           variant="outline"
@@ -101,6 +119,13 @@ export function TranscriptButtonGroup({
           </Button>
         )}
       </ButtonGroup>
+
+      <ConfirmationModal
+        isOpen={doubled.pendingCount > 0}
+        text={`Found ${doubled.pendingCount} doubled ${doubled.pendingCount === 1 ? 'line' : 'lines'}: things the other side said that your microphone picked up again from the speakers. Delete them from this transcript? This can't be undone. Notes already written are not changed; regenerate them afterwards.`}
+        onConfirm={() => void doubled.confirm()}
+        onCancel={doubled.cancel}
+      />
 
       {betaFeatures.importAndRetranscribe && meetingId && meetingFolderPath && (
         <RetranscribeDialog

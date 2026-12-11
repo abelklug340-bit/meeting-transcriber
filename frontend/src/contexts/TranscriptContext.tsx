@@ -3,6 +3,8 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode, MutableRefObject } from 'react';
 import { Transcript, TranscriptUpdate } from '@/types';
 import { toast } from 'sonner';
+import { removeEchoes } from '@/lib/echoFilter';
+import { speakerPrefix } from '@/lib/speakerLabel';
 import { useRecordingState } from './RecordingStateContext';
 import { transcriptService } from '@/services/transcriptService';
 import { recordingService } from '@/services/recordingService';
@@ -264,11 +266,13 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
           const combined = [...prev, ...uniqueNewTranscripts];
 
           // Sort by chunk_start_time first, then by sequence_id
-          return combined.sort((a, b) => {
+          combined.sort((a, b) => {
             const chunkTimeDiff = (a.chunk_start_time || 0) - (b.chunk_start_time || 0);
             if (chunkTimeDiff !== 0) return chunkTimeDiff;
             return (a.sequence_id || 0) - (b.sequence_id || 0);
           });
+          // Drop microphone lines that are the call audio heard through the speakers
+          return removeEchoes(combined);
         });
 
         // Log the processing summary
@@ -452,7 +456,8 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
         sequence_id: newTranscript.sequence_id
       });
 
-      return sorted;
+      // Drop microphone lines that are the call audio heard through the speakers
+      return removeEchoes(sorted);
     });
   }, []);
 
@@ -468,7 +473,7 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
     };
 
     const fullTranscript = transcripts
-      .map(t => `${formatTime(t.audio_start_time)} ${t.text}`)
+      .map(t => `${formatTime(t.audio_start_time)} ${speakerPrefix(t.speaker)}${t.text}`)
       .join('\n');
     navigator.clipboard.writeText(fullTranscript);
 

@@ -9,6 +9,7 @@ import { useState, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { indexedDBService, MeetingMetadata, StoredTranscript } from '@/services/indexedDBService';
 import { storageService } from '@/services/storageService';
+import { removeEchoes } from '@/lib/echoFilter';
 import { applyPinnedSummaryLanguageToMeeting } from '@/lib/summary-language-preferences';
 import { toast } from 'sonner';
 
@@ -179,7 +180,7 @@ export function useTranscriptRecovery(): UseTranscriptRecoveryReturn {
       // 6. Save to backend database using existing save utilities
       const saveResponse = await storageService.saveMeeting(
         metadata.title,
-        formattedTranscripts,
+        removeEchoes(formattedTranscripts),
         folderPath ?? null
       );
 

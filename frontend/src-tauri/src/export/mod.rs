@@ -223,3 +223,29 @@ pub async fn select_team_folder(app: tauri::AppHandle) -> Result<Option<String>,
 
     Ok(app.dialog().file().blocking_pick_folder().map(|path| path.to_string()))
 }
+
+/// Deletes the given transcript lines from one call. Used by "Remove doubled
+/// lines": the app works out which microphone lines are speaker echo and
+/// sends their ids. Returns how many rows were deleted.
+#[tauri::command]
+pub async fn api_delete_transcript_lines(
+    state: tauri::State<'_, AppState>,
+    meeting_id: String,
+    transcript_ids: Vec<String>,
+) -> Result<u64, String> {
+    let pool = state.db_manager.pool();
+    let mut transaction = pool.begin().await.map_err(|e| e.to_string())?;
+    let mut removed = 0;
+    for id in &transcript_ids {
+        // Only microphone lines of this call can be removed this way.
+        removed += sqlx::query("DELETE FROM transcripts WHERE id = ? AND meeting_id = ? AND speaker = 'mic'")
+            .bind(id)
+            .bind(&meeting_id)
+            .execute(&mut *transaction)
+            .await
+            .map_err(|e| e.to_string())?
+            .rows_affected();
+    }
+    transaction.commit().await.map_err(|e| e.to_string())?;
+    Ok(removed)
+}

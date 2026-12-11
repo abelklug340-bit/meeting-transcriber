@@ -71,9 +71,12 @@ Known limits:
 
 - "Them" is everyone on the other side as one speaker. Telling remote people
   apart is not built yet.
-- On laptop speakers (no headphones) the microphone also hears the other side.
-  The companion removes those duplicate lines when reading; the app's own view
-  still shows them. Headphones avoid it entirely.
+- Headphones give the cleanest transcript. On laptop speakers the microphone
+  also hears the other side, which would show their lines twice. SpOken removes
+  the echo it can recognise, live and when the call is saved, and a call saved
+  earlier can be cleaned with **Remove doubled lines** on its page. The match
+  is on wording, so a pair that was transcribed very differently can remain,
+  and something you said over the other person can be lost with the echo.
 - Imported recordings have no You/Them labels, because an imported file is a
   single mixed track.
 

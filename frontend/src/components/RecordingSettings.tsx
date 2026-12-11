@@ -179,6 +179,10 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
         <p className="text-sm text-gray-600 mb-6">
           Configure how your audio recordings are saved during meetings.
         </p>
+        <p className="text-sm text-gray-600 -mt-4 mb-6">
+          Headphones give the cleanest transcript. On speakers, your microphone also hears the
+          other side; SpOken removes the echo it can recognise.
+        </p>
       </div>
 
       {/* Auto Save Toggle */}

@@ -845,6 +845,7 @@ pub fn run() {
             export::export_meeting,
             export::api_get_meeting_library,
             export::select_team_folder,
+            export::api_delete_transcript_lines,
             hotkeys::input_get_state,
             hotkeys::input_set_settings,
             hotkeys::input_begin_capture,
