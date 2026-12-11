@@ -53,9 +53,9 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
 - **Dictation.** Off until turned on in Settings, General, Shortcuts and
   dictation. Hold the key (Right Ctrl by default), speak, release: the text is
   pasted wherever the cursor is. It uses the local Parakeet model, saves
-  nothing, and does no clean-up beyond punctuation. A small capsule slides
-  in at the side of the screen and moves with your voice while it is on; its
-  position is a setting. On a Mac it needs Accessibility permission.
+  nothing, and does no clean-up beyond punctuation. A small capsule at
+  the side of the screen moves with your voice while it is on, and shrinks to
+  a see-through dot when idle; its position and the dot are settings. On a Mac it needs Accessibility permission.
 - **Bind any key.** The dictation key and a start/stop key for call recording
   can be any key, combination, lone modifier or mouse side button. A lone
   modifier only triggers when held by itself for a moment, so Ctrl+C still

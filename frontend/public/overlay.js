@@ -51,7 +51,7 @@
     pill: function (kind, text, side) {
       stopPreview();
       prompt.hidden = true;
-      document.body.className = 'side-' + (side || 'right');
+      document.body.className = 'side-' + (side || 'right') + (kind === 'error' ? ' wide' : '');
       // Only slide in when it was not already showing.
       var fresh = pill.hidden || pill.classList.contains('out');
       pill.className = 'capsule ' + kind;
@@ -88,6 +88,7 @@
     prompt: function (source, canIgnore) {
       stopPreview();
       kindNow = '';
+      document.body.className = '';
       pill.hidden = true;
       promptText.textContent = source + ' is using your microphone. Record this call?';
       never.hidden = !canIgnore;
@@ -96,4 +97,9 @@
       prompt.hidden = false;
     },
   };
+
+  // Tell the app the page is ready, so it can draw the idle dot at start-up.
+  if (window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke) {
+    window.__TAURI_INTERNALS__.invoke('overlay_ready');
+  }
 })();

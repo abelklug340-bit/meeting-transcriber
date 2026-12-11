@@ -40,9 +40,31 @@ body {
   height: 132px;
   border-radius: 28px;
   background: linear-gradient(160deg, rgba(38, 38, 72, 0.9), rgba(20, 20, 40, 0.9));
-  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+  overflow: hidden;
+  transition: width 0.18s ease, height 0.18s ease, gap 0.18s ease, opacity 0.18s ease, box-shadow 0.2s ease,
+    border-color 0.2s ease;
   animation: in-right 0.16s ease-out both;
 }
+
+/* The capsule sits against its edge of the screen. */
+body.side-right { justify-content: flex-end; padding-right: 10px; }
+body.side-left { justify-content: flex-start; padding-left: 10px; }
+body.side-bottom { align-items: flex-end; padding-bottom: 10px; }
+body.wide { justify-content: center; align-items: center; padding: 0; }
+body { box-sizing: border-box; }
+
+/* Idle: a small see-through circle, out of the way until the key is held. */
+.capsule.idle,
+.side-bottom .capsule.idle {
+  width: 30px;
+  height: 30px;
+  gap: 0;
+  opacity: 0.45;
+  box-shadow: 0 2px 8px rgba(20, 20, 60, 0.25);
+}
+.capsule.idle .icon { display: none; }
+.capsule.idle .mark { width: 18px; height: 18px; }
+.mark { transition: width 0.18s ease, height 0.18s ease; }
 .side-left .capsule { animation-name: in-left; }
 .side-bottom .capsule {
   flex-direction: row;

@@ -31,6 +31,8 @@ pub struct InputSettings {
     pub call_detect: bool,
     /// Where the dictation capsule appears: "right", "left" or "bottom".
     pub overlay_position: String,
+    /// Keep a small see-through dot on screen while dictation is on but idle.
+    pub overlay_idle: bool,
     /// Applications the "call detected" prompt should stay quiet for.
     pub ignored_apps: Vec<String>,
 }
@@ -54,6 +56,7 @@ impl Default for InputSettings {
             chime_style: spoken_input::sound::DEFAULT_CHIME_STYLE,
             call_detect: true,
             overlay_position: overlay::DEFAULT_POSITION.into(),
+            overlay_idle: true,
             ignored_apps: Vec::new(),
         }
     }
@@ -257,6 +260,10 @@ pub fn input_set_settings(app: AppHandle, settings: InputSettings) -> Result<Inp
         *current = next;
     }
     apply_bindings();
+    // Show, move or remove the idle dot to match the new settings.
+    if !dictation::is_active() {
+        overlay::hide(&app);
+    }
     if now_enabled && !was_enabled {
         dictation::preload_model();
     }
@@ -288,6 +295,15 @@ pub async fn input_play_chime(style: Option<u8>, start: bool, only_if_enabled: O
     tauri::async_runtime::spawn_blocking(move || dictation::play_chime_blocking(style, start))
         .await
         .map_err(|e| e.to_string())
+}
+
+/// Called by the overlay page once it has loaded, so the idle dot can be
+/// drawn at start-up.
+#[tauri::command]
+pub fn overlay_ready(app: AppHandle) {
+    if !dictation::is_active() {
+        overlay::hide(&app);
+    }
 }
 
 /// Show the dictation capsule for a moment, so a position can be chosen

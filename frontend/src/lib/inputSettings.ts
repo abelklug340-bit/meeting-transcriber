@@ -15,6 +15,7 @@ export interface InputSettings {
   chimeStyle: number;
   callDetect: boolean;
   overlayPosition: 'right' | 'left' | 'bottom';
+  overlayIdle: boolean;
   ignoredApps: string[];
 }
 

@@ -258,8 +258,8 @@ export function ShortcutSettings() {
         <div>
           <div className="font-medium text-gray-900">Dictation indicator</div>
           <p className="text-sm text-gray-600">
-            A small capsule that slides in while you dictate and moves with your voice. It never takes the
-            keyboard or the mouse.
+            A small capsule at the side of the screen that moves with your voice while you dictate. It never
+            takes the keyboard or the mouse.
           </p>
           <div className="flex flex-wrap items-center gap-2 mt-2">
             <select
@@ -279,6 +279,14 @@ export function ShortcutSettings() {
               Show it
             </button>
           </div>
+          <label className="flex items-center gap-2 mt-3 text-sm text-gray-700">
+            <Switch
+              checked={settings.overlayIdle}
+              disabled={busy}
+              onCheckedChange={(checked) => save({ ...settings, overlayIdle: checked })}
+            />
+            Keep a small see-through dot on screen when dictation is idle
+          </label>
         </div>
 
         <div className="flex items-start justify-between gap-4">

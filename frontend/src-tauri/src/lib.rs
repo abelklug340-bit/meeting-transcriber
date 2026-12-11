@@ -852,6 +852,7 @@ pub fn run() {
             hotkeys::input_cancel_capture,
             hotkeys::input_play_chime,
             hotkeys::input_preview_overlay,
+            hotkeys::overlay_ready,
             hotkeys::input_open_permission_settings,
             call_detect::call_prompt_answer,
             api::api_search_transcripts,

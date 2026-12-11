@@ -91,8 +91,8 @@ fn position() -> String {
     crate::hotkeys::settings().overlay_position
 }
 
-/// Show the dictation indicator. `kind` is "listening", "working", "done",
-/// "preview" or "error"; only "error" shows `text`.
+/// Show the dictation indicator. `kind` is "idle", "listening", "working",
+/// "done", "preview" or "error"; only "error" shows `text`.
 pub fn show_pill(app: &AppHandle, kind: &str, text: &str) -> u64 {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     if let Some(window) = app.get_webview_window(LABEL) {
@@ -147,8 +147,15 @@ pub fn show_prompt(app: &AppHandle, source: &str, can_ignore: bool) -> u64 {
     generation
 }
 
-/// Slide the overlay away, then hide the window.
+/// Put the overlay away. With dictation on and the idle dot wanted, the
+/// capsule shrinks to a small see-through circle at the side; otherwise it
+/// slides away and the window is hidden.
 pub fn hide(app: &AppHandle) {
+    let settings = crate::hotkeys::settings();
+    if settings.dictation_enabled && settings.overlay_idle {
+        show_pill(app, "idle", "");
+        return;
+    }
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     let Some(window) = app.get_webview_window(LABEL) else { return };
     let _ = window.eval("window.spokenOverlay && window.spokenOverlay.out()");
