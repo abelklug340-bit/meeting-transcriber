@@ -1,0 +1,192 @@
+"use client"
+
+import { useCallback, useEffect, useState } from "react"
+import { invoke } from "@tauri-apps/api/core"
+import { listen } from "@tauri-apps/api/event"
+import { toast } from "sonner"
+import { Correction, findCorrections, vocabularyLine } from "@/lib/corrections"
+
+interface Entry {
+  id: number
+  text: string
+  pasted: boolean
+}
+
+const buttonClass =
+  "px-3 py-1.5 text-sm rounded-md border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+
+function when(id: number): string {
+  const minutes = Math.round((Date.now() - id) / 60000)
+  if (minutes < 1) return "Just now"
+  if (minutes < 60) return `${minutes} min ago`
+  if (minutes < 24 * 60) return `${Math.round(minutes / 60)} h ago`
+  return new Date(id).toLocaleDateString()
+}
+
+/**
+ * The last dictations, with Copy and Fix. Fixing a word offers to remember it,
+ * so the same mishearing is corrected automatically next time.
+ */
+export function DictationHistory({
+  enabled,
+  disabled,
+  onToggle,
+  onLearn,
+}: {
+  enabled: boolean
+  disabled: boolean
+  onToggle: (enabled: boolean) => void
+  onLearn: (line: string) => Promise<boolean>
+}) {
+  const [entries, setEntries] = useState<Entry[]>([])
+  const [editing, setEditing] = useState<number | null>(null)
+  const [draft, setDraft] = useState("")
+  const [offers, setOffers] = useState<{ id: number; corrections: Correction[] } | null>(null)
+
+  const refresh = useCallback(() => {
+    invoke<Entry[]>("dictation_history")
+      .then((list) => setEntries(Array.isArray(list) ? list : []))
+     .catch(() => undefined)
+  }, [])
+
+  useEffect(() => {
+    refresh()
+    const subscription = listen("dictation-history-changed", refresh)
+    return () => {
+      subscription.then((unlisten) => unlisten()).catch(() => undefined)
+    }
+  }, [refresh])
+
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.success("Copied")
+    } catch {
+      toast.error("Could not copy")
+    }
+  }
+
+  const saveFix = async (entry: Entry) => {
+    const fixed = draft.trim()
+    setEditing(null)
+    if (!fixed || fixed === entry.text) return
+    await invoke("dictation_history_update", { id: entry.id, text: fixed }).catch(() => undefined)
+    await copy(fixed)
+    const corrections = findCorrections(entry.text, fixed)
+    setOffers(corrections.length > 0 ? { id: entry.id, corrections } : null)
+  }
+
+  const remember = async (correction: Correction) => {
+    if (await onLearn(vocabularyLine(correction))) {
+      setOffers((current) =>
+        current ? { ...current, corrections: current.corrections.filter((c) => c.heard !== correction.heard) } : current,
+      )
+    }
+  }
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="font-medium text-gray-900">Recent dictations</div>
+        <label className="flex items-center gap-2 text-sm text-gray-700">
+          <input
+            type="checkbox"
+            checked={enabled}
+            disabled={disabled}
+            onChange={(event) => onToggle(event.target.checked)}
+          />
+          Keep the last 20 on this computer
+        </label>
+      </div>
+      <p className="text-sm text-gray-600">
+        If a paste went to the wrong place, copy it again here. Fix a word and SpOken can remember it for next time.
+        Nothing here leaves this computer.
+      </p>
+
+      {enabled && entries.length === 0 && <p className="mt-3 text-sm text-gray-500">Nothing dictated yet.</p>}
+
+      <ul className="mt-3 space-y-2">
+        {entries.map((entry) => (
+          <li key={entry.id} className="p-3 border rounded-lg bg-gray-50">
+            <div className="flex items-center gap-2 text-xs text-gray-500 mb-1">
+              <span>{when(entry.id)}</span>
+              {!entry.pasted && <span className="text-amber-700">Not pasted</span>}
+            </div>
+            {editing === entry.id ? (
+              <>
+                <textarea
+                  aria-label="Fix this dictation"
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  rows={Math.min(8, Math.max(2, Math.ceil(draft.length / 80)))}
+                  className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md bg-white"
+                />
+                <div className="flex flex-wrap gap-2 mt-2">
+                  <button className={buttonClass} onClick={() => saveFix(entry)}>
+                    Save and copy
+                  </button>
+                  <button className={buttonClass} onClick={() => setEditing(null)}>
+                    Cancel
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-gray-800 whitespace-pre-wrap line-clamp-4">{entry.text}</p>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  <button className={buttonClass} onClick={() => copy(entry.text)}>
+                    Copy
+                  </button>
+                  <button
+                    className={buttonClass}
+                    onClick={() => {
+                      setDraft(entry.text)
+                      setEditing(entry.id)
+                      setOffers(null)
+                    }}
+                  >
+                    Fix
+                  </button>
+                  <button
+                    className={buttonClass}
+                    onClick={() => invoke("dictation_history_remove", { id: entry.id }).catch(() => undefined)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              </>
+            )}
+            {offers?.id === entry.id && offers.corrections.length > 0 && (
+              <div className="mt-3 p-3 rounded-md border border-blue-200 bg-blue-50 text-sm text-gray-800 space-y-2">
+                <div className="font-medium">Always fix these from now on?</div>
+                {offers.corrections.map((correction) => (
+                  <div key={correction.heard} className="flex flex-wrap items-center gap-2">
+                    <span>
+                      Write <strong>{correction.fixed}</strong> when SpOken hears <strong>{correction.heard}</strong>
+                    </span>
+                    <button className={buttonClass} disabled={disabled} onClick={() => remember(correction)}>
+                      Remember
+                    </button>
+                  </div>
+                ))}
+                <p className="text-xs text-gray-600">
+                  Only remember a fix that is always right. A common word such as "choice" would be changed every time
+                  you say it.
+                </p>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      {entries.length > 0 && (
+        <button
+          className={`${buttonClass} mt-3`}
+          onClick={() => invoke("dictation_history_clear").catch(() => undefined)}
+        >
+          Clear all
+        </button>
+      )}
+    </div>
+  )
+}

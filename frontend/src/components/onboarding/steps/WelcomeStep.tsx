@@ -1,11 +1,20 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Lock, Sparkles, Cpu } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { OnboardingContainer } from '../OnboardingContainer';
 import { useOnboarding } from '@/contexts/OnboardingContext';
 
 export function WelcomeStep() {
-  const { goToStep } = useOnboarding();
+  const { goToStep, startBackgroundDownloads } = useOnboarding();
+
+  // Start fetching the speech model while this screen is being read, so the
+  // wait on the next one is shorter.
+  useEffect(() => {
+    startBackgroundDownloads({ includeParakeet: true, includeSummary: false }).catch((error) =>
+      console.error('Failed to start the speech model download early:', error),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const features = [
     {
@@ -25,7 +34,7 @@ export function WelcomeStep() {
   return (
     <OnboardingContainer
       title="Welcome to SpOken"
-      description="Record. Transcribe. Summarize. All on your device."
+      description="Free dictation and call notes. Nothing leaves this computer."
       step={1}
       hideProgress={true}
     >

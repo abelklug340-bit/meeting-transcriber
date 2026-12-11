@@ -1,0 +1,100 @@
+//! The last few dictations, kept on this computer only, so a failed paste or
+//! text sent to the wrong window can be copied again. Off in Settings removes them.
+
+use once_cell::sync::Lazy;
+use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter};
+use tauri_plugin_store::StoreExt;
+
+const STORE_FILE: &str = "dictation-history.json";
+const STORE_KEY: &str = "entries";
+const LIMIT: usize = 20;
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    /// When it was dictated, in milliseconds since 1970. Also its identity.
+    pub id: u64,
+    pub text: String,
+    /// False when the paste failed and the text was only left on the clipboard.
+    pub pasted: bool,
+}
+
+/// Newest first.
+static ENTRIES: Lazy<Mutex<Vec<Entry>>> = Lazy::new(|| Mutex::new(Vec::new()));
+
+fn persist(app: &AppHandle, entries: &[Entry]) {
+    let saved = app.store(STORE_FILE).map_err(|e| e.to_string()).and_then(|store| {
+        store.set(STORE_KEY, serde_json::to_value(entries).map_err(|e| e.to_string())?);
+        store.save().map_err(|e| e.to_string())
+    });
+    if let Err(error) = saved {
+        log::warn!("Could not save the dictation history: {}", error);
+    }
+    let _ = app.emit("dictation-history-changed", ());
+}
+
+pub fn init(app: &AppHandle) {
+    let stored: Vec<Entry> = app
+        .store(STORE_FILE)
+        .ok()
+        .and_then(|store| store.get(STORE_KEY))
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default();
+    if let Ok(mut entries) = ENTRIES.lock() {
+        *entries = stored;
+    }
+    if !crate::hotkeys::settings().dictation_history {
+        clear(app);
+    }
+}
+
+pub fn add(app: &AppHandle, text: &str, pasted: bool) {
+    if !crate::hotkeys::settings().dictation_history {
+        return;
+    }
+    let Ok(mut entries) = ENTRIES.lock() else { return };
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let id = entries.first().map_or(now, |newest| now.max(newest.id + 1));
+    entries.insert(0, Entry { id, text: text.to_string(), pasted });
+    entries.truncate(LIMIT);
+    persist(app, &entries);
+}
+
+pub fn clear(app: &AppHandle) {
+    let Ok(mut entries) = ENTRIES.lock() else { return };
+    if entries.is_empty() {
+        return;
+    }
+    entries.clear();
+    persist(app, &entries);
+}
+
+#[tauri::command]
+pub fn dictation_history() -> Vec<Entry> {
+    ENTRIES.lock().map(|entries| entries.clone()).unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn dictation_history_clear(app: AppHandle) {
+    clear(&app);
+}
+
+#[tauri::command]
+pub fn dictation_history_remove(app: AppHandle, id: u64) {
+    let Ok(mut entries) = ENTRIES.lock() else { return };
+    entries.retain(|entry| entry.id != id);
+    persist(&app, &entries);
+}
+
+/// Replace an entry's text with the user's corrected version.
+#[tauri::command]
+pub fn dictation_history_update(app: AppHandle, id: u64, text: String) {
+    let Ok(mut entries) = ENTRIES.lock() else { return };
+    if let Some(entry) = entries.iter_mut().find(|entry| entry.id == id) {
+        entry.text = text.trim().to_string();
+    }
+    persist(&app, &entries);
+}

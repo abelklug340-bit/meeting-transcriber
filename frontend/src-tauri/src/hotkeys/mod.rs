@@ -29,6 +29,8 @@ pub struct InputSettings {
     pub dictation_tidy: bool,
     /// Also let the local notes model fix grammar and self-corrections. Slower.
     pub dictation_polish: bool,
+    /// Keep the last few dictations on this computer so they can be copied again.
+    pub dictation_history: bool,
     /// The user's words: `heard => correct`, or a term to always spell this way.
     /// Applied to dictation and to call transcripts.
     pub vocabulary: Vec<String>,
@@ -68,6 +70,7 @@ impl Default for InputSettings {
             dictation_mode: "hold".into(),
             dictation_tidy: true,
             dictation_polish: false,
+            dictation_history: true,
             vocabulary: Vec::new(),
             record_keys: Vec::new(),
             chimes: true,
@@ -339,6 +342,9 @@ pub fn input_set_settings(app: AppHandle, settings: InputSettings) -> Result<Inp
         overlay::hide(&app);
     }
     crate::live::apply_settings(&app);
+    if !self::settings().dictation_history {
+        dictation::history::clear(&app);
+    }
     if now_enabled && !was_enabled {
         dictation::preload_model();
     }

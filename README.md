@@ -76,6 +76,11 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
 - **Chimes.** A short sound when dictation starts and finishes and when a call
   recording starts. Six styles (a short "soft pop" by default) and a mute
   switch in Settings.
+- **Recent dictations.** The last 20 dictations are kept on the laptop (text
+  only, switch in Settings) so one that pasted into the wrong place can be
+  copied again. Fixing a word there offers to add it to Your words.
+- **Faster long dictations.** Speech is transcribed at each pause while the key
+  is still held, so releasing it only waits for the last few seconds.
 - **Live meeting window.** A small always-on-top window that opens when a
   recording starts. It shows the words as they are transcribed (You/Them, with
   speaker echo removed), has a Stop button and Copy transcript, and answers

@@ -1,5 +1,6 @@
 "use client"
 
+import { DictationHistory } from "@/components/DictationHistory"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Keyboard, Play, X } from "lucide-react"
 import { toast } from "sonner"
@@ -328,14 +329,27 @@ export function ShortcutSettings() {
                 onCheckedChange={(checked) => save({ ...settings, dictationPolish: checked })}
               />
               <span>
-                <span className="font-medium text-gray-900">Polish with the local notes model (experimental)</span>
+                <span className="font-medium text-gray-900">Polish with a local AI model (experimental)</span>
                 <br />
-                Also fixes grammar and self-corrections, on this computer. Adds a few seconds, and needs the notes
-                model from Settings, Summary. If the model changes too much, you get the unpolished text.
+                Also fixes grammar and self-corrections, on this computer. Adds a few seconds. Uses the small Gemma 3
+                1B model when it is downloaded in Settings, Summary, which is the fastest; otherwise your notes model.
+                If the model changes too much or takes too long, you get the unpolished text.
               </span>
             </label>
           </>
         )}
+
+        <DictationHistory
+          enabled={settings.dictationHistory}
+          disabled={busy}
+          onToggle={(enabled) => save({ ...settings, dictationHistory: enabled })}
+          onLearn={(line) =>
+            save(
+              { ...settings, vocabulary: mergeVocabulary(settings.vocabulary, [line]) },
+              "Added to Your words",
+            )
+          }
+        />
 
         <VocabularyEditor
           lines={settings.vocabulary}

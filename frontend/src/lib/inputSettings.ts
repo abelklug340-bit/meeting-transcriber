@@ -12,6 +12,7 @@ export interface InputSettings {
   dictationMode: 'hold' | 'toggle';
   dictationTidy: boolean;
   dictationPolish: boolean;
+  dictationHistory: boolean;
   vocabulary: string[];
   recordKeys: number[];
   chimes: boolean;

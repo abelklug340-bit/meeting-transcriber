@@ -1,8 +1,11 @@
 //! Dictation: hold (or press) a key, speak, and the text is pasted wherever
 //! the cursor is. Runs on its own thread, which owns the microphone stream.
 //!
-//! Nothing dictated is saved: the audio is dropped after transcription and
-//! the text only passes through the clipboard.
+//! The audio is dropped after transcription. The text passes through the
+//! clipboard and, unless turned off, the last few dictations are kept on this
+//! computer (see `history`).
+
+pub mod history;
 
 use crate::overlay;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -141,6 +144,7 @@ pub fn start_worker(app: AppHandle) {
     if COMMANDS.set(Mutex::new(tx)).is_err() {
         return;
     }
+    history::init(&app);
     let spawned = std::thread::Builder::new().name("spoken-dictation".into()).spawn(move || {
         let mut listening: Option<Listening> = None;
         loop {
@@ -304,7 +308,9 @@ fn finish(app: &AppHandle, session: Listening) {
         return;
     }
 
-    match paste(&text) {
+    let pasted = paste(&text);
+    history::add(app, &text, pasted.is_ok());
+    match pasted {
         Ok(()) => {
             overlay::flash_pill(app, "done", "", 650);
             if settings.chimes {
@@ -341,21 +347,40 @@ fn polish_is_usable(original: &str, polished: &str) -> bool {
     after * 10 >= before * 5 && after * 10 <= before * 12 + 20
 }
 
+/// The smallest local model the app offers; used for polish when downloaded.
+const FAST_POLISH_MODEL: &str = "gemma3:1b";
+
+/// How long the rewrite may take before the unpolished text is pasted instead.
+fn polish_time_limit(words: usize) -> Duration {
+    Duration::from_millis((6_000 + words as u64 * 80).min(30_000))
+}
+
 /// Optional second pass with the local notes model, if one is downloaded.
 /// Falls back to the unpolished text on any doubt.
 async fn polish(app: &AppHandle, text: &str) -> Result<String, String> {
-    use crate::summary::summary_engine::commands::{builtin_ai_get_available_summary_model, ModelManagerState};
+    use crate::summary::summary_engine::commands::{
+        builtin_ai_get_available_summary_model, builtin_ai_is_model_ready, ModelManagerState,
+    };
     use tauri::Manager;
 
-    if text.split_whitespace().count() < 4 {
+    let words = text.split_whitespace().count();
+    if words < 4 {
         return Err("too short to need it".into());
     }
-    let model = builtin_ai_get_available_summary_model(app.clone(), app.state::<ModelManagerState>())
-        .await?
-        .ok_or("no local notes model is downloaded")?;
+    // The small model is several times faster and enough for tidying a paragraph.
+    let small_ready = builtin_ai_is_model_ready(app.clone(), app.state::<ModelManagerState>(), FAST_POLISH_MODEL.into(), None)
+        .await
+        .unwrap_or(false);
+    let model = if small_ready {
+        FAST_POLISH_MODEL.to_string()
+    } else {
+        builtin_ai_get_available_summary_model(app.clone(), app.state::<ModelManagerState>())
+            .await?
+            .ok_or("no local model is downloaded")?
+    };
     let folder = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let request = crate::summary::summary_engine::generate_with_builtin(&folder, &model, POLISH_PROMPT, text, None);
-    let reply = tokio::time::timeout(Duration::from_secs(12), request)
+    let reply = tokio::time::timeout(polish_time_limit(words), request)
         .await
         .map_err(|_| "the model took too long".to_string())?
         .map_err(|e| e.to_string())?;
