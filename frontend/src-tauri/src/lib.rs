@@ -855,6 +855,8 @@ pub fn run() {
             hotkeys::input_play_chime,
             hotkeys::input_preview_overlay,
             hotkeys::overlay_ready,
+            overlay::overlay_drag_begin,
+            overlay::overlay_drag_end,
             hotkeys::input_open_permission_settings,
             call_detect::call_prompt_answer,
             live::live_ready,

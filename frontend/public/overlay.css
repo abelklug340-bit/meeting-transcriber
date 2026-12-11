@@ -251,3 +251,41 @@ button.quiet:hover {
   color: #fff;
   background: none;
 }
+
+/* ---- Dragging the idle dot to another edge ---- */
+.capsule.idle { cursor: grab; transition: opacity 0.15s ease, width 0.18s ease, height 0.18s ease; }
+.capsule.idle:hover { opacity: 0.95; }
+
+.zones { position: fixed; inset: 0; }
+body.dragging {
+  display: block;
+  padding: 0;
+  background: rgba(6, 7, 14, 0.34);
+  cursor: grabbing;
+}
+body.dragging .capsule.idle {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  opacity: 1;
+  animation: none;
+  transition: none;
+  pointer-events: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 10, 0.5), 0 0 0 2px rgba(99, 102, 241, 0.55);
+}
+.zone {
+  position: fixed;
+  width: 54px;
+  height: 92px;
+  border-radius: 27px;
+  background: rgba(255, 255, 255, 0.10);
+  border: 1.5px dashed rgba(255, 255, 255, 0.45);
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.12s ease;
+}
+.zone[data-side="left"] { left: 10px; top: 50%; margin-top: -46px; }
+.zone[data-side="right"] { right: 10px; top: 50%; margin-top: -46px; }
+.zone[data-side="bottom"] { width: 92px; height: 54px; left: 50%; margin-left: -46px; bottom: 14px; }
+.zone.near {
+  background: rgba(99, 102, 241, 0.42);
+  border: 1.5px solid rgba(165, 180, 252, 0.95);
+  transform: scale(1.08);
+}

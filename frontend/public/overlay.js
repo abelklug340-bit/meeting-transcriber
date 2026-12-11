@@ -47,9 +47,96 @@
   document.getElementById('prompt-dismiss').addEventListener('click', function () { answer('dismiss'); });
   never.addEventListener('click', function () { answer('never'); });
 
+  // ---- Dragging the idle dot to another edge ----
+  // Press the dot and move: the app stretches this window over the screen,
+  // the page dims it and shows three drop pads, and the dot follows the
+  // pointer. Letting go moves the indicator to the nearest pad.
+  var zones = document.getElementById('zones');
+  var drag = null; // { x, y, moving, ready, idleTimer }
+  var DRAG_START_PX = 5;
+
+  function invoke(command, args) {
+    var internals = window.__TAURI_INTERNALS__;
+    return internals && internals.invoke ? internals.invoke(command, args || {}) : Promise.resolve();
+  }
+
+  function nearestSide(x, y) {
+    var w = window.innerWidth, h = window.innerHeight;
+    var left = x / w, right = (w - x) / w, bottom = (h - y) / h;
+    if (bottom <= left && bottom <= right) return 'bottom';
+    return left < right ? 'left' : 'right';
+  }
+
+  function markZone(side) {
+    var pads = zones.getElementsByClassName('zone');
+    for (var n = 0; n < pads.length; n++) {
+      pads[n].classList.toggle('near', pads[n].getAttribute('data-side') === side);
+    }
+  }
+
+  function clearDrag() {
+    if (drag && drag.idleTimer) clearTimeout(drag.idleTimer);
+    drag = null;
+    zones.hidden = true;
+    document.body.classList.remove('dragging');
+    pill.style.left = '';
+    pill.style.top = '';
+    pill.style.visibility = '';
+  }
+
+  function endDrag(side) {
+    var wasMoving = drag && drag.moving;
+    clearDrag();
+    if (wasMoving) invoke('overlay_drag_end', { side: side || null });
+  }
+
+  function follow(event) {
+    pill.style.left = event.clientX + 'px';
+    pill.style.top = event.clientY + 'px';
+    pill.style.visibility = '';
+    markZone(nearestSide(event.clientX, event.clientY));
+  }
+
+  pill.addEventListener('pointerdown', function (event) {
+    if (kindNow !== 'idle' || event.button !== 0) return;
+    drag = { x: event.screenX, y: event.screenY, moving: false, ready: false, idleTimer: null };
+    try { pill.setPointerCapture(event.pointerId); } catch (e) {}
+    event.preventDefault();
+  });
+
+  window.addEventListener('pointermove', function (event) {
+    if (!drag) return;
+    if (drag.moving && event.buttons === 0) { endDrag(null); return; } // released somewhere we did not see
+    if (!drag.moving) {
+      if (Math.abs(event.screenX - drag.x) + Math.abs(event.screenY - drag.y) < DRAG_START_PX) return;
+      drag.moving = true;
+      pill.style.visibility = 'hidden'; // until the window covers the screen
+      var current = drag;
+      invoke('overlay_drag_begin').then(function () {
+        if (drag !== current) return;
+        drag.ready = true;
+        document.body.classList.add('dragging');
+        zones.hidden = false;
+      }, function () { if (drag === current) clearDrag(); });
+      return;
+    }
+    if (!drag.ready) return;
+    follow(event);
+    // A drag that stops reporting for a while is treated as abandoned.
+    if (drag.idleTimer) clearTimeout(drag.idleTimer);
+    drag.idleTimer = setTimeout(function () { endDrag(null); }, 8000);
+  });
+
+  window.addEventListener('pointerup', function (event) {
+    if (!drag) return;
+    endDrag(drag.ready ? nearestSide(event.clientX, event.clientY) : null);
+  });
+  window.addEventListener('pointercancel', function () { if (drag) endDrag(null); });
+
   window.spokenOverlay = {
     pill: function (kind, text, side) {
       stopPreview();
+      clearDrag();
       prompt.hidden = true;
       document.body.className = 'side-' + (side || 'right') + (kind === 'error' ? ' wide' : '');
       // Only slide in when it was not already showing.

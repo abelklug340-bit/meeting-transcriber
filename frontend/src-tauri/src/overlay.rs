@@ -9,6 +9,11 @@ use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, Webvi
 const LABEL: &str = "overlay";
 /// The capsule is 30 x 68; the window is larger so its shadow and slide fit.
 const CAPSULE_SIZE: (f64, f64) = (60.0, 104.0);
+/// Idle, the window is barely larger than the dot, so it blocks almost nothing
+/// underneath while still being something to grab.
+const IDLE_SIZE: (f64, f64) = (38.0, 38.0);
+/// Longest a drag may last before the screen-wide drop layer is taken down regardless.
+const DRAG_LIMIT: Duration = Duration::from_secs(20);
 /// The same capsule lying down, for the bottom of the screen.
 const CAPSULE_FLAT_SIZE: (f64, f64) = (104.0, 60.0);
 /// Wide enough for a sentence, used when something went wrong.
@@ -98,11 +103,13 @@ pub fn show_pill(app: &AppHandle, kind: &str, text: &str) -> u64 {
     if let Some(window) = app.get_webview_window(LABEL) {
         let side = position();
         let size = match (kind, side.as_str()) {
+            ("idle", _) => IDLE_SIZE,
             ("error", _) => MESSAGE_SIZE,
             (_, "bottom") => CAPSULE_FLAT_SIZE,
             _ => CAPSULE_SIZE,
         };
-        let _ = window.set_ignore_cursor_events(true);
+        // Only the idle dot takes the mouse, so it can be dragged to another edge.
+        let _ = window.set_ignore_cursor_events(kind != "idle");
         place(&window, size, &side);
         let _ = window.eval(&format!(
             "window.spokenOverlay && window.spokenOverlay.pill({}, {}, {})",
@@ -165,6 +172,49 @@ pub fn hide(app: &AppHandle) {
             let _ = window.hide();
         }
     });
+}
+
+/// The idle dot was grabbed: cover the screen the pointer is on, so the page
+/// can dim it, show where the dot can be dropped and follow the pointer.
+#[tauri::command]
+pub fn overlay_drag_begin(app: AppHandle) -> Result<(), String> {
+    if crate::dictation::is_active() {
+        return Err("Dictation is running.".into());
+    }
+    let window = app.get_webview_window(LABEL).ok_or("No overlay window.")?;
+    let monitor = window
+        .cursor_position()
+        .ok()
+        .and_then(|point| window.monitor_from_point(point.x, point.y).ok().flatten())
+        .or_else(|| window.primary_monitor().ok().flatten())
+        .ok_or("No screen found.")?;
+    let work = monitor.work_area();
+    let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let _ = window.set_ignore_cursor_events(false);
+    let _ = window.set_position(work.position);
+    let _ = window.set_size(work.size);
+    // If the release is never reported, do not leave the screen covered.
+    std::thread::spawn(move || {
+        std::thread::sleep(DRAG_LIMIT);
+        if GENERATION.load(Ordering::SeqCst) == generation {
+            hide(&app);
+        }
+    });
+    Ok(())
+}
+
+/// The dot was dropped. `side` is the edge it was dropped nearest to, or
+/// nothing when the drag was abandoned.
+#[tauri::command]
+pub fn overlay_drag_end(app: AppHandle, side: Option<String>) {
+    if let Some(side) = side {
+        if let Err(error) = crate::hotkeys::set_overlay_position(&app, &side) {
+            log::warn!("Could not move the dictation indicator: {}", error);
+        }
+    }
+    if !crate::dictation::is_active() {
+        hide(&app);
+    }
 }
 
 pub fn hide_later(app: &AppHandle, generation: u64, millis: u64) {

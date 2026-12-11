@@ -6,6 +6,12 @@
     <link rel="stylesheet" href="/overlay.css" />
   </head>
   <body>
+    <!-- Shown only while the idle dot is being dragged to another edge. -->
+    <div id="zones" class="zones" hidden>
+      <div class="zone" data-side="left"></div>
+      <div class="zone" data-side="right"></div>
+      <div class="zone" data-side="bottom"></div>
+    </div>
     <div id="pill" class="capsule" hidden>
       <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
         <defs>

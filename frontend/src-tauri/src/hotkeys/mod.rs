@@ -261,6 +261,20 @@ pub fn input_get_state() -> InputState {
     state()
 }
 
+/// Move the dictation indicator to another edge and remember it.
+pub fn set_overlay_position(app: &AppHandle, side: &str) -> Result<(), String> {
+    if !overlay::POSITIONS.contains(&side) {
+        return Err("Unknown position.".into());
+    }
+    let mut next = settings();
+    next.overlay_position = side.to_string();
+    save(app, &next)?;
+    if let Ok(mut current) = SETTINGS.write() {
+        *current = next;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn input_set_settings(app: AppHandle, settings: InputSettings) -> Result<InputState, String> {
     let mut next = settings;
