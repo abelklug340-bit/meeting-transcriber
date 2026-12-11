@@ -35,6 +35,10 @@ pub struct InputSettings {
     pub record_keys: Vec<u32>,
     pub chimes: bool,
     pub chime_style: u8,
+    /// Which default sound these settings have seen. Older settings are moved
+    /// to the current default once, then the user's own choice is kept.
+    #[serde(default)]
+    pub chime_revision: u8,
     pub call_detect: bool,
     /// Where the dictation capsule appears: "right", "left" or "bottom".
     pub overlay_position: String,
@@ -68,6 +72,7 @@ impl Default for InputSettings {
             record_keys: Vec::new(),
             chimes: true,
             chime_style: spoken_input::sound::DEFAULT_CHIME_STYLE,
+            chime_revision: CHIME_REVISION,
             call_detect: true,
             overlay_position: overlay::DEFAULT_POSITION.into(),
             overlay_idle: true,
@@ -105,12 +110,21 @@ pub fn settings() -> InputSettings {
     SETTINGS.read().map(|s| s.clone()).unwrap_or_default()
 }
 
+/// Raised whenever the default dictation sound changes.
+const CHIME_REVISION: u8 = 1;
+
 fn load(app: &AppHandle) -> InputSettings {
-    app.store(STORE_FILE)
+    let mut settings: InputSettings = app
+        .store(STORE_FILE)
         .ok()
         .and_then(|store| store.get(STORE_KEY))
         .and_then(|value| serde_json::from_value(value).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if settings.chime_revision < CHIME_REVISION {
+        settings.chime_style = spoken_input::sound::DEFAULT_CHIME_STYLE;
+        settings.chime_revision = CHIME_REVISION;
+    }
+    settings
 }
 
 fn save(app: &AppHandle, settings: &InputSettings) -> Result<(), String> {

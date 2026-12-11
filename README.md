@@ -74,7 +74,7 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   whether to record. It never starts by itself, and starting still goes through
   the consent step, which is now one click with the notice already copied.
 - **Chimes.** A short sound when dictation starts and finishes and when a call
-  recording starts. Five styles (a soft "creamy thock" by default) and a mute
+  recording starts. Six styles (a short "soft pop" by default) and a mute
   switch in Settings.
 - **Live meeting window.** A small always-on-top window that opens when a
   recording starts. It shows the words as they are transcribed (You/Them, with

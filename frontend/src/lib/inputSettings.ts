@@ -16,6 +16,7 @@ export interface InputSettings {
   recordKeys: number[];
   chimes: boolean;
   chimeStyle: number;
+  chimeRevision?: number;
   callDetect: boolean;
   overlayPosition: 'right' | 'left' | 'bottom';
   overlayIdle: boolean;

@@ -4,10 +4,16 @@ use std::f32::consts::TAU;
 
 /// Sample rate the chimes are generated at.
 pub const CHIME_RATE: u32 = 48_000;
-pub const CHIME_STYLES: [(u8, &str); 5] =
-    [(5, "Creamy thock"), (4, "Thock"), (1, "Glass"), (2, "Bubble"), (3, "Soft tap")];
+pub const CHIME_STYLES: [(u8, &str); 6] = [
+    (6, "Soft pop"),
+    (5, "Creamy thock"),
+    (4, "Thock"),
+    (1, "Glass"),
+    (2, "Bubble"),
+    (3, "Soft tap"),
+];
 /// The style used until the user picks another.
-pub const DEFAULT_CHIME_STYLE: u8 = 5;
+pub const DEFAULT_CHIME_STYLE: u8 = 6;
 
 struct Note {
     start_hz: f32,
@@ -164,6 +170,28 @@ fn thock(shape: Thock) -> Vec<f32> {
     out
 }
 
+/// A short, bubble-like pop: one pure tone that starts high and settles onto
+/// its pitch within a few milliseconds, then dies away quickly.
+fn pop(hz: f32) -> Vec<f32> {
+    let rate = CHIME_RATE as f32;
+    let count = (0.11 * rate) as usize;
+    let mut out = Vec::with_capacity(count);
+    let mut phase = 0.0f32;
+    for i in 0..count {
+        let t = i as f32 / rate;
+        let glide = 1.0 + 0.7 * (-t / 0.012).exp();
+        phase += TAU * hz * glide / rate;
+        out.push(phase.sin() * (-t / 0.03).exp() * (t / 0.002).min(1.0));
+    }
+    let fade = (0.012 * rate) as usize;
+    for i in 0..fade {
+        out[count - 1 - i] *= i as f32 / fade as f32;
+    }
+    let peak = out.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    out.iter_mut().for_each(|s| *s *= 0.28 / peak);
+    out
+}
+
 fn pluck(hz: f32, offset_s: f32, length_s: f32, level: f32) -> Note {
     Note { start_hz: hz, end_hz: hz, offset_s, length_s, level, decay_s: length_s / 3.0 }
 }
@@ -171,6 +199,9 @@ fn pluck(hz: f32, offset_s: f32, length_s: f32, level: f32) -> Note {
 /// A short chime. `start` is the "listening" sound; otherwise the "done" sound.
 pub fn chime(style: u8, start: bool) -> Vec<f32> {
     match (style, start) {
+        // Soft pop: lower when the text lands.
+        (6, true) => pop(520.0),
+        (6, false) => pop(390.0),
         // Thock: a deep knock, a little higher to start and lower to finish.
         (4, true) => thock(PLAIN),
         (4, false) => thock(PLAIN.at(165.0, 480.0)),
