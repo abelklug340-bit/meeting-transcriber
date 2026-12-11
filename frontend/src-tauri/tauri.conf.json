@@ -85,6 +85,17 @@
                     "permissions": [
                         "core:event:default"
                     ]
+                },
+                {
+                    "identifier": "live",
+                    "description": "Live meeting window: can be dragged, no file or plugin access",
+                    "windows": [
+                        "live"
+                    ],
+                    "permissions": [
+                        "core:event:default",
+                        "core:window:allow-start-dragging"
+                    ]
                 }
             ]
         }

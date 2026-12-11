@@ -47,6 +47,7 @@ pub mod export;
 pub mod call_detect;
 pub mod dictation;
 pub mod hotkeys;
+pub mod live;
 pub mod overlay;
 pub mod notifications;
 pub mod ollama;
@@ -638,6 +639,7 @@ pub fn run() {
 
             // Key bindings, dictation, chimes and call detection
             hotkeys::init(_app.handle());
+            live::init(_app.handle());
 
             // Initialize notification system with proper defaults
             log::info!("Initializing notification system...");
@@ -855,6 +857,13 @@ pub fn run() {
             hotkeys::overlay_ready,
             hotkeys::input_open_permission_settings,
             call_detect::call_prompt_answer,
+            live::live_ready,
+            live::live_show,
+            live::live_close,
+            live::live_set_mini,
+            live::live_stop,
+            live::live_open_app,
+            live::live_ask,
             api::api_search_transcripts,
             api::api_get_profile,
             api::api_save_profile,

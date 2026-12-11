@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>SpOken live</title>
+    <link rel="stylesheet" href="live.css" />
+  </head>
+  <body>
+    <!-- Full panel -->
+    <section id="panel" class="panel">
+      <header class="bar" data-tauri-drag-region>
+        <span id="dot" class="dot" data-tauri-drag-region></span>
+        <span id="timer" class="timer" data-tauri-drag-region>0:00</span>
+        <span id="status" class="status" data-tauri-drag-region>Not recording</span>
+        <button id="to-mini" class="icon" title="Shrink to a small pill" aria-label="Shrink">
+          <svg viewBox="0 0 16 16"><path d="M3 8h10" /></svg>
+        </button>
+        <button id="close" class="icon" title="Hide for this call" aria-label="Hide">
+          <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+        </button>
+      </header>
+
+      <div id="lines" class="lines" aria-live="polite">
+        <p id="empty" class="empty">Words appear here as people speak.</p>
+      </div>
+      <button id="jump" class="jump" hidden>New lines ↓</button>
+
+      <div id="answer" class="answer" hidden>
+        <div class="answer-head">
+          <span id="answer-q" class="answer-q"></span>
+          <button id="answer-copy" class="link">Copy</button>
+          <button id="answer-close" class="icon small" aria-label="Close answer">
+            <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+          </button>
+        </div>
+        <div id="answer-text" class="answer-text"></div>
+        <div id="answer-note" class="answer-note"></div>
+      </div>
+
+      <div class="chips">
+        <button class="chip" data-q="Catch me up: what has been discussed in the last few minutes?">Catch me up</button>
+        <button class="chip" data-q="List the action items and promises made so far, and who owns each.">Action items</button>
+        <button class="chip" data-q="What questions or objections have they raised that have not been answered yet?">Open questions</button>
+      </div>
+
+      <form id="ask" class="ask">
+        <input id="question" type="text" maxlength="600" placeholder="Ask about this call…" autocomplete="off" />
+        <button id="send" type="submit" class="send" aria-label="Ask">
+          <svg viewBox="0 0 16 16"><path d="M3 8h9M8.5 4l4 4-4 4" /></svg>
+        </button>
+      </form>
+
+      <footer class="foot">
+        <button id="stop" class="stop"><i></i>Stop recording</button>
+        <button id="copy-all" class="link">Copy transcript</button>
+        <button id="open-app" class="link">Open SpOken</button>
+      </footer>
+    </section>
+
+    <!-- Minimised pill -->
+    <section id="mini" class="mini" hidden data-tauri-drag-region>
+      <span id="mini-dot" class="dot" data-tauri-drag-region></span>
+      <span id="mini-timer" class="timer" data-tauri-drag-region>0:00</span>
+      <button id="to-full" class="icon" title="Open the live transcript" aria-label="Expand">
+        <svg viewBox="0 0 16 16"><path d="M5 10l3-3 3 3" /></svg>
+      </button>
+    </section>
+
+    <script src="live.js"></script>
+  </body>
+</html>

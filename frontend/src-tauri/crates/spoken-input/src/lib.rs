@@ -6,6 +6,7 @@
 //! another application is using the microphone.
 
 pub mod combo;
+pub mod meeting;
 pub mod sound;
 pub mod text;
 

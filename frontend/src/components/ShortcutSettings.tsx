@@ -15,6 +15,7 @@ import {
   openInputPermissionSettings,
   previewChime,
   previewOverlay,
+  showLiveWindow,
   saveInputSettings,
 } from "@/lib/inputSettings"
 import { INSURANCE_VOCABULARY, mergeVocabulary } from "@/lib/profile"
@@ -372,6 +373,41 @@ export function ShortcutSettings() {
             />
             Keep a small see-through dot on screen when dictation is idle
           </label>
+        </div>
+
+        <div>
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <div className="font-medium text-gray-900">Live meeting window</div>
+              <p className="text-sm text-gray-600">
+                A small window that stays on top during a call. It shows the words as they are transcribed, answers
+                questions about the call so far with your notes model, and shrinks to a small pill. Drag it anywhere.
+              </p>
+            </div>
+            <button className={buttonClass} onClick={() => showLiveWindow().catch(() => undefined)}>
+              Show it
+            </button>
+          </div>
+          <label className="flex items-center gap-2 mt-3 text-sm text-gray-700">
+            <Switch
+              checked={settings.liveOverlay}
+              disabled={busy}
+              onCheckedChange={(checked) => save({ ...settings, liveOverlay: checked })}
+            />
+            Open it automatically when a recording starts
+          </label>
+          <label className="flex items-center gap-2 mt-2 text-sm text-gray-700">
+            <Switch
+              checked={settings.livePrivate}
+              disabled={busy}
+              onCheckedChange={(checked) => save({ ...settings, livePrivate: checked })}
+            />
+            Keep it out of screen shares and screenshots
+          </label>
+          <p className="text-xs text-gray-500 mt-2">
+            Answers come from the notes model chosen in Settings, Summary. A local model is free and private but slower
+            and less sharp; an online one sends the transcript so far to that provider.
+          </p>
         </div>
 
         <div className="flex items-start justify-between gap-4">

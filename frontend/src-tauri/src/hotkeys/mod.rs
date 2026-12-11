@@ -40,6 +40,10 @@ pub struct InputSettings {
     pub overlay_position: String,
     /// Keep a small see-through dot on screen while dictation is on but idle.
     pub overlay_idle: bool,
+    /// Show the live meeting window when a recording starts.
+    pub live_overlay: bool,
+    /// Keep the live meeting window out of screen shares and screenshots.
+    pub live_private: bool,
     /// Applications the "call detected" prompt should stay quiet for.
     pub ignored_apps: Vec<String>,
 }
@@ -67,6 +71,8 @@ impl Default for InputSettings {
             call_detect: true,
             overlay_position: overlay::DEFAULT_POSITION.into(),
             overlay_idle: true,
+            live_overlay: true,
+            live_private: true,
             ignored_apps: Vec::new(),
         }
     }
@@ -301,6 +307,7 @@ pub fn input_set_settings(app: AppHandle, settings: InputSettings) -> Result<Inp
     if !dictation::is_active() {
         overlay::hide(&app);
     }
+    crate::live::apply_settings(&app);
     if now_enabled && !was_enabled {
         dictation::preload_model();
     }

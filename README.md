@@ -76,6 +76,17 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
 - **Chimes.** A short sound when dictation starts and finishes and when a call
   recording starts. Five styles (a soft "creamy thock" by default) and a mute
   switch in Settings.
+- **Live meeting window.** A small always-on-top window that opens when a
+  recording starts. It shows the words as they are transcribed (You/Them, with
+  speaker echo removed), has a Stop button and Copy transcript, and answers
+  questions about the call so far: three one-click ones (Catch me up, Action
+  items, Open questions) or anything you type. It shrinks to a small pill
+  with the timer, can be dragged anywhere, and by default is kept out of
+  screen shares and screenshots. Answers come from the notes model chosen in
+  Settings, Summary: a local model is free and private but slower and less
+  sharp, and only reads the most recent part of a long call; an online model
+  sends the transcript so far to that provider. Switches are in Settings,
+  Shortcuts.
 
 Known limits:
 

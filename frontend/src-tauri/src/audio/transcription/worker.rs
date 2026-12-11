@@ -289,6 +289,16 @@ pub fn start_transcription_task<R: Runtime>(
                                         duration: chunk_duration,
                                     };
 
+                                    if !update.is_partial {
+                                        crate::live::on_line(
+                                            update.sequence_id,
+                                            &update.source,
+                                            &update.text,
+                                            update.audio_start_time,
+                                            update.audio_end_time,
+                                        );
+                                    }
+
                                     if app_clone.emit("transcript-update", &update).is_ok() {
                                         stats.emitted += 1;
                                         #[cfg(debug_assertions)]

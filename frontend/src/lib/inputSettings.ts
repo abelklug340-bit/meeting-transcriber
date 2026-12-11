@@ -19,6 +19,8 @@ export interface InputSettings {
   callDetect: boolean;
   overlayPosition: 'right' | 'left' | 'bottom';
   overlayIdle: boolean;
+  liveOverlay: boolean;
+  livePrivate: boolean;
   ignoredApps: string[];
 }
 
@@ -55,6 +57,9 @@ export const onKeyCaptured = (handler: (captured: CapturedKey) => void): Promise
 
 export const previewChime = (style: number, start: boolean) =>
   invoke<void>('input_play_chime', { style, start });
+
+/** Opens the live meeting window (transcript, questions) whether or not a call is being recorded. */
+export const showLiveWindow = () => invoke<void>('live_show');
 
 /** Shows the dictation capsule for a moment at its current position. */
 export const previewOverlay = () => invoke<void>('input_preview_overlay');
