@@ -26,6 +26,7 @@ const TEMPLATE_FOR: Record<Profile, string> = {
  */
 export const INSURANCE_VOCABULARY: string[] = [
   'etna => Aetna',
+  'wife insurance => life insurance',
   'signa => Cigna',
   'Aetna',
   'Cigna',
