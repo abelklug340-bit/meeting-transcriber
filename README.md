@@ -50,6 +50,23 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
 - **Copy buttons.** "Copy transcript", "Copy notes" and, when the notes have a
   follow-up message, "Copy follow-up".
 
+- **Dictation.** Off until turned on in Settings, General, Shortcuts and
+  dictation. Hold the key (Right Ctrl by default), speak, release: the text is
+  pasted wherever the cursor is. It uses the local Parakeet model, saves
+  nothing, and does no clean-up beyond punctuation. A small "Listening" pill
+  shows while it is on. On a Mac it needs Accessibility permission.
+- **Bind any key.** The dictation key and a start/stop key for call recording
+  can be any key, combination, lone modifier or mouse side button. A lone
+  modifier only triggers when held by itself for a moment, so Ctrl+C still
+  works. Windows + L and Ctrl + Alt + Delete are refused because Windows owns
+  them.
+- **Call detected.** When another app starts using the microphone, SpOken asks
+  whether to record. It never starts by itself, and starting still goes through
+  the consent step, which is now one click with the notice already copied.
+- **Chimes.** A short sound when dictation starts and finishes and when a call
+  recording starts. Five styles (a soft "creamy thock" by default) and a mute
+  switch in Settings.
+
 Known limits:
 
 - "Them" is everyone on the other side as one speaker. Telling remote people

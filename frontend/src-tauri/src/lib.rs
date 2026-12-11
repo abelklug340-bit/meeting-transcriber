@@ -44,6 +44,10 @@ pub mod console_utils;
 pub mod database;
 pub mod doodle;
 pub mod export;
+pub mod call_detect;
+pub mod dictation;
+pub mod hotkeys;
+pub mod overlay;
 pub mod notifications;
 pub mod ollama;
 pub mod onboarding;
@@ -632,6 +636,9 @@ pub fn run() {
                 log::error!("Failed to create system tray: {}", e);
             }
 
+            // Key bindings, dictation, chimes and call detection
+            hotkeys::init(_app.handle());
+
             // Initialize notification system with proper defaults
             log::info!("Initializing notification system...");
             let app_for_notif = _app.handle().clone();
@@ -838,6 +845,13 @@ pub fn run() {
             export::export_meeting,
             export::api_get_meeting_library,
             export::select_team_folder,
+            hotkeys::input_get_state,
+            hotkeys::input_set_settings,
+            hotkeys::input_begin_capture,
+            hotkeys::input_cancel_capture,
+            hotkeys::input_play_chime,
+            hotkeys::input_open_permission_settings,
+            call_detect::call_prompt_answer,
             api::api_search_transcripts,
             api::api_get_profile,
             api::api_save_profile,

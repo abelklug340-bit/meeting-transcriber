@@ -1,0 +1,257 @@
+//! Chime synthesis and small audio helpers. Pure functions, no audio device.
+
+use std::f32::consts::TAU;
+
+/// Sample rate the chimes are generated at.
+pub const CHIME_RATE: u32 = 48_000;
+pub const CHIME_STYLES: [(u8, &str); 5] =
+    [(5, "Creamy thock"), (4, "Thock"), (1, "Glass"), (2, "Bubble"), (3, "Soft tap")];
+/// The style used until the user picks another.
+pub const DEFAULT_CHIME_STYLE: u8 = 5;
+
+struct Note {
+    start_hz: f32,
+    end_hz: f32,
+    offset_s: f32,
+    length_s: f32,
+    level: f32,
+    /// Seconds for the note to fade to about a third; 0 means a smooth bell shape.
+    decay_s: f32,
+}
+
+fn render(notes: &[Note]) -> Vec<f32> {
+    let rate = CHIME_RATE as f32;
+    let total_s = notes.iter().map(|n| n.offset_s + n.length_s).fold(0.0, f32::max);
+    let mut out = vec![0.0f32; (total_s * rate) as usize];
+    for note in notes {
+        let first = (note.offset_s * rate) as usize;
+        let count = (note.length_s * rate) as usize;
+        let mut phase = 0.0f32;
+        for i in 0..count {
+            let t = i as f32 / rate;
+            let progress = i as f32 / count as f32;
+            let hz = note.start_hz + (note.end_hz - note.start_hz) * progress;
+            phase += TAU * hz / rate;
+            let envelope = if note.decay_s > 0.0 {
+                (t / 0.006).min(1.0) * (-t / note.decay_s).exp()
+            } else {
+                (std::f32::consts::PI * progress).sin().powi(2)
+            };
+            // A little second harmonic keeps it from sounding like a test tone.
+            let wave = phase.sin() + 0.18 * (2.0 * phase).sin();
+            if let Some(sample) = out.get_mut(first + i) {
+                *sample += wave * envelope * note.level;
+            }
+        }
+    }
+    // Fade the last few milliseconds so it never ends on a click.
+    let fade = (0.008 * rate) as usize;
+    let len = out.len();
+    for i in 0..fade.min(len) {
+        out[len - 1 - i] *= i as f32 / fade as f32;
+    }
+    let peak = out.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    if peak > 0.0 {
+        let gain = 0.28 / peak;
+        out.iter_mut().for_each(|s| *s *= gain);
+    }
+    out
+}
+
+/// A deep knock like a heavy keyboard switch: a low body whose pitch drops
+/// quickly, a short woody overtone so it carries on small speakers, and a few
+/// milliseconds of noise for the strike. `creamy` rounds it off: a softer
+/// attack, far less strike and overtone, and a slightly longer, mellower tail.
+fn thock(body_hz: f32, knock_hz: f32, creamy: bool) -> Vec<f32> {
+    let rate = CHIME_RATE as f32;
+    let (length_s, attack_s, body_decay, drop_s) = if creamy { (0.17, 0.004, 0.046, 0.045) } else { (0.13, 0.0015, 0.032, 0.03) };
+    let (knock_level, knock_decay) = if creamy { (0.16, 0.02) } else { (0.45, 0.011) };
+    let (strike_level, strike_smoothing) = if creamy { (0.1, 0.1) } else { (0.5, 0.35) };
+    let overtone = if creamy { 0.14 } else { 0.3 };
+    let count = (length_s * rate) as usize;
+    let mut out = Vec::with_capacity(count);
+    let (mut body_phase, mut knock_phase) = (0.0f32, 0.0f32);
+    let mut seed: u32 = 0x2545_F491;
+    let mut smoothed = 0.0f32;
+    for i in 0..count {
+        let t = i as f32 / rate;
+        let attack = (t / attack_s).min(1.0);
+        // The pitch settles to about two thirds of where it started.
+        let hz = body_hz * (0.65 + 0.35 * (-t / drop_s).exp());
+        body_phase += TAU * hz / rate;
+        knock_phase += TAU * knock_hz / rate;
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let noise = (seed >> 8) as f32 / 8_388_608.0 - 1.0;
+        smoothed += strike_smoothing * (noise - smoothed);
+        let body = (body_phase.sin() + overtone * (2.0 * body_phase).sin()) * (-t / body_decay).exp();
+        let knock = knock_phase.sin() * (-t / knock_decay).exp() * knock_level;
+        let strike = smoothed * (-t / 0.004).exp() * strike_level;
+        out.push((body + knock + strike) * attack);
+    }
+    let fade = (0.012 * rate) as usize;
+    for i in 0..fade {
+        out[count - 1 - i] *= i as f32 / fade as f32;
+    }
+    let peak = out.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    out.iter_mut().for_each(|s| *s *= 0.28 / peak);
+    out
+}
+
+fn pluck(hz: f32, offset_s: f32, length_s: f32, level: f32) -> Note {
+    Note { start_hz: hz, end_hz: hz, offset_s, length_s, level, decay_s: length_s / 3.0 }
+}
+
+/// A short chime. `start` is the "listening" sound; otherwise the "done" sound.
+pub fn chime(style: u8, start: bool) -> Vec<f32> {
+    match (style, start) {
+        // Thock: a deep knock, a little higher to start and lower to finish.
+        (4, true) => thock(230.0, 640.0, false),
+        (4, false) => thock(165.0, 480.0, false),
+        // Creamy thock: the same knock, rounder and softer.
+        (5, true) => thock(205.0, 430.0, true),
+        (5, false) => thock(150.0, 330.0, true),
+        // Glass: two bell notes a fifth apart, rising to start and falling to finish.
+        (1, true) => render(&[pluck(659.25, 0.0, 0.16, 1.0), pluck(987.77, 0.07, 0.22, 0.9)]),
+        (1, false) => render(&[pluck(987.77, 0.0, 0.14, 0.8), pluck(659.25, 0.07, 0.22, 0.8)]),
+        // Bubble: one note that slides up to start and down to finish.
+        (2, true) => render(&[Note { start_hz: 440.0, end_hz: 880.0, offset_s: 0.0, length_s: 0.15, level: 1.0, decay_s: 0.0 }]),
+        (2, false) => render(&[Note { start_hz: 784.0, end_hz: 392.0, offset_s: 0.0, length_s: 0.16, level: 0.9, decay_s: 0.0 }]),
+        // Soft tap: two notes struck together, high to start and low to finish.
+        (_, true) => render(&[pluck(1046.5, 0.0, 0.2, 1.0), pluck(1567.98, 0.0, 0.2, 0.6)]),
+        (_, false) => render(&[pluck(783.99, 0.0, 0.2, 1.0), pluck(523.25, 0.0, 0.2, 0.7)]),
+    }
+}
+
+/// Straight-line resampling. Good enough for a chime.
+pub fn resample_linear(input: &[f32], from_rate: u32, to_rate: u32) -> Vec<f32> {
+    if from_rate == to_rate || input.is_empty() || from_rate == 0 || to_rate == 0 {
+        return input.to_vec();
+    }
+    let ratio = from_rate as f64 / to_rate as f64;
+    let out_len = (input.len() as f64 / ratio) as usize;
+    (0..out_len)
+        .map(|i| {
+            let position = i as f64 * ratio;
+            let index = position as usize;
+            let fraction = (position - index as f64) as f32;
+            let a = input[index.min(input.len() - 1)];
+            let b = input[(index + 1).min(input.len() - 1)];
+            a + (b - a) * fraction
+        })
+        .collect()
+}
+
+/// Split long speech into pieces of at most `max_s` seconds, cutting at the
+/// quietest moment in the last `search_s` seconds of each piece so words are
+/// not cut in half.
+pub fn split_at_quiet(samples: &[f32], rate: u32, max_s: f32, search_s: f32) -> Vec<Vec<f32>> {
+    let max = (max_s * rate as f32) as usize;
+    let search = ((search_s * rate as f32) as usize).min(max / 2);
+    let frame = (rate as usize / 50).max(1); // 20 ms
+    let mut pieces = Vec::new();
+    let mut start = 0usize;
+    while max > 0 && samples.len() - start > max {
+        let window_start = start + max - search;
+        let window_end = start + max;
+        let mut best_at = window_end;
+        let mut best_energy = f32::MAX;
+        let mut at = window_start;
+        while at + frame <= window_end {
+            let energy: f32 = samples[at..at + frame].iter().map(|s| s * s).sum();
+            if energy < best_energy {
+                best_energy = energy;
+                best_at = at + frame / 2;
+            }
+            at += frame;
+        }
+        pieces.push(samples[start..best_at].to_vec());
+        start = best_at;
+    }
+    if samples.len() > start {
+        pieces.push(samples[start..].to_vec());
+    }
+    pieces
+}
+
+/// A 16-bit mono WAV file, for previews.
+pub fn wav_bytes(samples: &[f32], rate: u32) -> Vec<u8> {
+    let data_len = (samples.len() * 2) as u32;
+    let mut out = Vec::with_capacity(44 + data_len as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data_len).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    out.extend_from_slice(&1u16.to_le_bytes()); // mono
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 2).to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_len.to_le_bytes());
+    for sample in samples {
+        out.extend_from_slice(&((sample.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chimes_are_short_quiet_and_click_free() {
+        for (style, _) in CHIME_STYLES {
+            for start in [true, false] {
+                let sound = chime(style, start);
+                let seconds = sound.len() as f32 / CHIME_RATE as f32;
+                assert!(seconds > 0.1 && seconds < 0.35, "style {style} lasts {seconds}s");
+                let peak = sound.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+                assert!(peak > 0.2 && peak <= 0.2801, "style {style} peak {peak}");
+                assert!(sound[0].abs() < 0.02 && sound[sound.len() - 1].abs() < 0.02);
+                assert!(sound.iter().all(|s| s.is_finite()));
+            }
+            assert_ne!(chime(style, true), chime(style, false));
+        }
+    }
+
+    #[test]
+    fn resample_changes_length_in_proportion() {
+        let input: Vec<f32> = (0..4800).map(|i| (i as f32 / 10.0).sin()).collect();
+        assert_eq!(resample_linear(&input, 48_000, 16_000).len(), 1600);
+        assert_eq!(resample_linear(&input, 48_000, 96_000).len(), 9600);
+        assert_eq!(resample_linear(&input, 48_000, 48_000), input);
+        assert!(resample_linear(&[], 48_000, 16_000).is_empty());
+    }
+
+    #[test]
+    fn short_speech_is_not_split() {
+        let samples = vec![0.1f32; 16_000 * 5];
+        let pieces = split_at_quiet(&samples, 16_000, 25.0, 4.0);
+        assert_eq!(pieces.len(), 1);
+        assert_eq!(pieces[0].len(), samples.len());
+    }
+
+    #[test]
+    fn long_speech_is_cut_in_the_pause() {
+        let rate = 16_000usize;
+        let mut samples = vec![0.5f32; rate * 60];
+        // a pause from 23.0 s to 23.5 s
+        for sample in &mut samples[rate * 23..rate * 23 + rate / 2] {
+            *sample = 0.0;
+        }
+        let pieces = split_at_quiet(&samples, rate as u32, 25.0, 4.0);
+        assert_eq!(pieces.iter().map(|p| p.len()).sum::<usize>(), samples.len());
+        assert!(pieces.iter().all(|p| p.len() <= rate * 25));
+        let first_cut = pieces[0].len();
+        assert!(first_cut >= rate * 23 && first_cut <= rate * 23 + rate / 2, "cut at {first_cut}");
+    }
+
+    #[test]
+    fn wav_header_is_well_formed() {
+        let bytes = wav_bytes(&[0.0, 0.5, -0.5], 48_000);
+        assert_eq!(&bytes[0..4], b"RIFF");
+        assert_eq!(bytes.len(), 44 + 6);
+        assert_eq!(u32::from_le_bytes(bytes[40..44].try_into().unwrap()), 6);
+    }
+}

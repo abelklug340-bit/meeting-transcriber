@@ -53,6 +53,13 @@ fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, item_id: &str) {
         _ => {}
     }
 }
+/// Start a recording (through the main window and its consent step) or stop
+/// the one in progress. Shared by the tray menu, the key binding and the
+/// "call detected" prompt.
+pub(crate) fn toggle_recording<R: Runtime>(app: &AppHandle<R>) {
+    toggle_recording_handler(app);
+}
+
 fn toggle_recording_handler<R: Runtime>(app: &AppHandle<R>) {
     focus_main_window(app);
     let app_clone = app.clone();

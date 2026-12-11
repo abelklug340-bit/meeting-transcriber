@@ -152,6 +152,10 @@ tauri = { version = "2.6.2", features = [ "macos-private-api", "protocol-asset",
 tauri-plugin-fs = "2.4.0"
 tauri-plugin-dialog = "2.3.0"
 tauri-plugin-store = "2.4.0"
+# Global key bindings, paste and microphone-in-use detection (dictation, quick start)
+spoken-input = { path = "crates/spoken-input" }
+# Clipboard access for pasting dictated text
+arboard = { version = "3.4", default-features = false }
 tauri-plugin-notification = "2.3.1"
 tauri-plugin-updater = "2.3.0"
 tauri-plugin-process = "2.3.0"

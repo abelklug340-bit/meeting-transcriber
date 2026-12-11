@@ -1,0 +1,344 @@
+"use client"
+
+import { useCallback, useEffect, useRef, useState } from "react"
+import { Keyboard, Play, X } from "lucide-react"
+import { toast } from "sonner"
+import { Switch } from "./ui/switch"
+import {
+  beginKeyCapture,
+  cancelKeyCapture,
+  CapturedKey,
+  getInputState,
+  InputSettings,
+  InputState,
+  onKeyCaptured,
+  openInputPermissionSettings,
+  previewChime,
+  saveInputSettings,
+} from "@/lib/inputSettings"
+
+type Target = "dictation" | "record"
+
+const buttonClass =
+  "px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-100 transition-colors disabled:opacity-50"
+
+function KeyRow({
+  label,
+  help,
+  keyName,
+  capturing,
+  disabled,
+  onChange,
+  onClear,
+  onCancel,
+}: {
+  label: string
+  help: string
+  keyName: string
+  capturing: boolean
+  disabled: boolean
+  onChange: () => void
+  onClear?: () => void
+  onCancel: () => void
+}) {
+  return (
+    <div className="p-4 border rounded-lg bg-gray-50">
+      <div className="font-medium">{label}</div>
+      <p className="text-sm text-gray-600 mt-1 mb-3">{help}</p>
+      {capturing ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="px-3 py-2 text-sm rounded-md border border-blue-400 bg-white text-blue-700 animate-pulse">
+            Press the key or combination, then let go
+          </span>
+          <button className={buttonClass} onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-2 px-3 py-2 text-sm rounded-md border border-gray-300 bg-white font-medium min-w-[7rem]">
+            <Keyboard className="w-4 h-4 text-gray-500" />
+            {keyName || "Not set"}
+          </span>
+          <button className={buttonClass} onClick={onChange} disabled={disabled}>
+            {keyName ? "Change" : "Set key"}
+          </button>
+          {onClear && keyName && (
+            <button className={buttonClass} onClick={onClear} disabled={disabled}>
+              Clear
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function ShortcutSettings() {
+  const [state, setState] = useState<InputState | null>(null)
+  const [capturing, setCapturing] = useState<Target | null>(null)
+  const capturingRef = useRef<Target | null>(null)
+  const stateRef = useRef<InputState | null>(null)
+
+  capturingRef.current = capturing
+  stateRef.current = state
+
+  const refresh = useCallback(() => {
+    getInputState()
+      .then(setState)
+      .catch((error) => console.error("Failed to load shortcut settings:", error))
+  }, [])
+
+  const save = useCallback(async (next: InputSettings, message?: string) => {
+    try {
+      setState(await saveInputSettings(next))
+      if (message) toast.success(message)
+      return true
+    } catch (error) {
+      toast.error(typeof error === "string" ? error : "Could not save that setting")
+      return false
+    }
+  }, [])
+
+  useEffect(() => {
+    refresh()
+    // Permission is granted outside the app, so re-check when the window comes back.
+    window.addEventListener("focus", refresh)
+    return () => window.removeEventListener("focus", refresh)
+  }, [refresh])
+
+  useEffect(() => {
+    let active = true
+    const subscription = onKeyCaptured(async (captured: CapturedKey) => {
+      const target = capturingRef.current
+      const current = stateRef.current
+      if (!active || !target || !current) return
+      setCapturing(null)
+      if (captured.refused) {
+        toast.error(captured.refused)
+        return
+      }
+      const next: InputSettings =
+        target === "dictation"
+          ? { ...current.settings, dictationKeys: captured.keys }
+          : { ...current.settings, recordKeys: captured.keys }
+      const saved = await save(next, `Set to ${captured.name}`)
+      if (saved && captured.warning) toast.warning(captured.warning, { duration: 9000 })
+    })
+    return () => {
+      active = false
+      subscription.then((unlisten) => unlisten()).catch(() => undefined)
+      if (capturingRef.current) cancelKeyCapture().catch(() => undefined)
+    }
+  }, [save])
+
+  if (!state) return null
+  const { settings } = state
+
+  if (state.platform === "other") {
+    return (
+      <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
+        <h3 className="text-lg font-semibold text-gray-900 mb-2">Shortcuts and dictation</h3>
+        <p className="text-sm text-gray-600">Not available on this system.</p>
+      </div>
+    )
+  }
+
+  const startCapture = async (target: Target) => {
+    try {
+      const next = await beginKeyCapture()
+      setState(next)
+      if (next.platform === "macos" && !next.permissionGranted) {
+        await cancelKeyCapture()
+        toast.error("Allow SpOken under Accessibility first, then try again.")
+        return
+      }
+      setCapturing(target)
+    } catch (error) {
+      console.error("Failed to start key capture:", error)
+      toast.error("Could not listen for a key")
+    }
+  }
+
+  const stopCapture = async () => {
+    setCapturing(null)
+    await cancelKeyCapture().catch(() => undefined)
+  }
+
+  const needsPermission =
+    state.platform === "macos" &&
+    !state.permissionGranted &&
+    (settings.dictationEnabled || settings.recordKeys.length > 0)
+  const busy = capturing !== null
+
+  return (
+    <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
+      <h3 className="text-lg font-semibold text-gray-900 mb-2">Shortcuts and dictation</h3>
+      <p className="text-sm text-gray-600 mb-4">
+        Bind any key, combination or mouse side button. These work while you are in any app.
+      </p>
+
+      {needsPermission && (
+        <div className="mb-4 p-4 rounded-lg border border-amber-300 bg-amber-50 text-sm text-amber-900">
+          <div className="font-medium mb-1">One permission needed</div>
+          <p className="mb-3">
+            To notice your key and type into other apps, macOS needs SpOken allowed under Privacy &amp; Security,
+            Accessibility.
+          </p>
+          <button className={buttonClass} onClick={() => openInputPermissionSettings().catch(() => undefined)}>
+            Open Accessibility settings
+          </button>
+        </div>
+      )}
+      {state.listener === "failed" && (
+        <div className="mb-4 p-4 rounded-lg border border-red-300 bg-red-50 text-sm text-red-900">
+          Key bindings are not working: {state.listenerError ?? "unknown error"}
+        </div>
+      )}
+
+      <div className="space-y-4">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <div className="font-medium text-gray-900">Dictation</div>
+            <p className="text-sm text-gray-600">
+              Speak and the text is typed wherever your cursor is. It runs on this computer, and nothing you dictate
+              is saved. You get what you said, with punctuation; filler words are not removed.
+            </p>
+          </div>
+          <Switch
+            checked={settings.dictationEnabled}
+            disabled={busy}
+            onCheckedChange={(checked) => save({ ...settings, dictationEnabled: checked })}
+          />
+        </div>
+
+        {settings.dictationEnabled && (
+          <>
+            <KeyRow
+              label="Dictation key"
+              help="Text appears when you finish. Dictation pauses while a call is being recorded."
+              keyName={state.dictationKeyName}
+              capturing={capturing === "dictation"}
+              disabled={busy}
+              onChange={() => startCapture("dictation")}
+              onCancel={stopCapture}
+            />
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="text-sm font-medium text-gray-800" htmlFor="dictation-mode">
+                How it works
+              </label>
+              <select
+                id="dictation-mode"
+                value={settings.dictationMode}
+                disabled={busy}
+                onChange={(event) =>
+                  save({ ...settings, dictationMode: event.target.value === "toggle" ? "toggle" : "hold" })
+                }
+                className="px-3 py-2 text-sm border border-gray-300 rounded-md bg-white"
+              >
+                <option value="hold">Hold the key while talking</option>
+                <option value="toggle">Press once to start, again to stop</option>
+              </select>
+            </div>
+          </>
+        )}
+
+        <KeyRow
+          label="Start or stop a call recording"
+          help="Press it from any app. You still confirm that everyone knows before recording starts."
+          keyName={state.recordKeyName}
+          capturing={capturing === "record"}
+          disabled={busy}
+          onChange={() => startCapture("record")}
+          onClear={() => save({ ...settings, recordKeys: [] }, "Key cleared")}
+          onCancel={stopCapture}
+        />
+
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <div className="font-medium text-gray-900">Sounds</div>
+            <p className="text-sm text-gray-600">
+              A short chime when dictation starts listening and when the text is in, and when a call recording
+              starts.
+            </p>
+          </div>
+          <Switch
+            checked={settings.chimes}
+            disabled={busy}
+            onCheckedChange={(checked) => save({ ...settings, chimes: checked })}
+          />
+        </div>
+        {settings.chimes && (
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Chime"
+              value={settings.chimeStyle}
+              disabled={busy}
+              onChange={(event) => save({ ...settings, chimeStyle: Number(event.target.value) })}
+              className="px-3 py-2 text-sm border border-gray-300 rounded-md bg-white"
+            >
+              {state.chimeStyles.map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <button
+              className={`${buttonClass} inline-flex items-center gap-2`}
+              onClick={() => previewChime(settings.chimeStyle, true).catch(() => undefined)}
+            >
+              <Play className="w-4 h-4" />
+              Start sound
+            </button>
+            <button
+              className={`${buttonClass} inline-flex items-center gap-2`}
+              onClick={() => previewChime(settings.chimeStyle, false).catch(() => undefined)}
+            >
+              <Play className="w-4 h-4" />
+              Done sound
+            </button>
+          </div>
+        )}
+
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <div className="font-medium text-gray-900">Ask to record when a call starts</div>
+            <p className="text-sm text-gray-600">
+              When another app starts using your microphone, SpOken asks whether to record. It never starts by
+              itself. Calls on a mobile phone are not detected.
+            </p>
+          </div>
+          <Switch
+            checked={settings.callDetect}
+            disabled={busy}
+            onCheckedChange={(checked) => save({ ...settings, callDetect: checked })}
+          />
+        </div>
+        {settings.callDetect && settings.ignoredApps.length > 0 && (
+          <div>
+            <div className="text-sm font-medium text-gray-800 mb-2">Never asks for</div>
+            <div className="flex flex-wrap gap-2">
+              {settings.ignoredApps.map((app) => (
+                <span
+                  key={app}
+                  className="inline-flex items-center gap-1 pl-3 pr-1 py-1 text-sm rounded-full border border-gray-300 bg-white"
+                >
+                  {app}
+                  <button
+                    aria-label={`Ask again for ${app}`}
+                    className="p-1 rounded-full hover:bg-gray-100"
+                    onClick={() =>
+                      save({ ...settings, ignoredApps: settings.ignoredApps.filter((name) => name !== app) })
+                    }
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

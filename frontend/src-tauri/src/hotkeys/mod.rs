@@ -1,0 +1,312 @@
+//! Key bindings for dictation and for starting or stopping a call recording,
+//! plus the settings shared by dictation, chimes and call detection.
+
+use crate::{call_detect, dictation, overlay};
+use once_cell::sync::{Lazy, OnceCell};
+use serde::{Deserialize, Serialize};
+use spoken_input::combo::{Action, Binding};
+use spoken_input::ListenerStatus;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::RwLock;
+use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter};
+use tauri_plugin_store::StoreExt;
+
+const STORE_FILE: &str = "input-settings.json";
+const STORE_KEY: &str = "settings";
+const ID_DICTATE: u32 = 1;
+const ID_RECORD: u32 = 2;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct InputSettings {
+    pub dictation_enabled: bool,
+    /// Keys that must be held together. Platform key codes; mouse buttons are 0x1000 + n.
+    pub dictation_keys: Vec<u32>,
+    /// "hold" (talk while held) or "toggle" (press to start, press to stop).
+    pub dictation_mode: String,
+    pub record_keys: Vec<u32>,
+    pub chimes: bool,
+    pub chime_style: u8,
+    pub call_detect: bool,
+    /// Applications the "call detected" prompt should stay quiet for.
+    pub ignored_apps: Vec<String>,
+}
+
+impl Default for InputSettings {
+    fn default() -> Self {
+        // Right Control: rarely used on its own, present on most keyboards.
+        let dictation_keys = if cfg!(windows) {
+            vec![0xA3]
+        } else if cfg!(target_os = "macos") {
+            vec![62]
+        } else {
+            Vec::new()
+        };
+        Self {
+            dictation_enabled: false,
+            dictation_keys,
+            dictation_mode: "hold".into(),
+            record_keys: Vec::new(),
+            chimes: true,
+            chime_style: spoken_input::sound::DEFAULT_CHIME_STYLE,
+            call_detect: true,
+            ignored_apps: Vec::new(),
+        }
+    }
+}
+
+static SETTINGS: Lazy<RwLock<InputSettings>> = Lazy::new(|| RwLock::new(InputSettings::default()));
+static APP: OnceCell<AppHandle> = OnceCell::new();
+static LISTENER_STARTED: AtomicBool = AtomicBool::new(false);
+static LAST_RECORD_TOGGLE_MS: AtomicU64 = AtomicU64::new(0);
+
+pub fn settings() -> InputSettings {
+    SETTINGS.read().map(|s| s.clone()).unwrap_or_default()
+}
+
+fn load(app: &AppHandle) -> InputSettings {
+    app.store(STORE_FILE)
+        .ok()
+        .and_then(|store| store.get(STORE_KEY))
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default()
+}
+
+fn save(app: &AppHandle, settings: &InputSettings) -> Result<(), String> {
+    let store = app.store(STORE_FILE).map_err(|e| e.to_string())?;
+    store.set(STORE_KEY, serde_json::to_value(settings).map_err(|e| e.to_string())?);
+    store.save().map_err(|e| e.to_string())
+}
+
+/// Called once at startup.
+pub fn init(app: &AppHandle) {
+    if APP.set(app.clone()).is_err() {
+        return;
+    }
+    let loaded = load(app);
+    if let Ok(mut current) = SETTINGS.write() {
+        *current = loaded.clone();
+    }
+    overlay::create(app);
+    dictation::start_worker(app.clone());
+    call_detect::start(app.clone());
+    apply_bindings();
+    if loaded.dictation_enabled {
+        dictation::preload_model();
+    }
+}
+
+/// The key listener is only started once something needs it, so a computer
+/// that never uses these features gets no keyboard hook and no permission prompt.
+fn ensure_listener() {
+    if LISTENER_STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    spoken_input::start(|action| {
+        if let Some(app) = APP.get() {
+            handle_action(app, action);
+        }
+    });
+}
+
+fn apply_bindings() {
+    let settings = settings();
+    let mut bindings = Vec::new();
+    if settings.dictation_enabled && !settings.dictation_keys.is_empty() {
+        bindings.push(Binding::new(ID_DICTATE, &settings.dictation_keys));
+    }
+    if !settings.record_keys.is_empty() {
+        bindings.push(Binding::new(ID_RECORD, &settings.record_keys));
+    }
+    if bindings.is_empty() && !LISTENER_STARTED.load(Ordering::SeqCst) {
+        return;
+    }
+    ensure_listener();
+    spoken_input::set_bindings(bindings);
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CapturedKey {
+    keys: Vec<u32>,
+    name: String,
+    refused: Option<String>,
+    warning: Option<String>,
+}
+
+fn handle_action(app: &AppHandle, action: Action) {
+    let hold = settings().dictation_mode != "toggle";
+    match action {
+        Action::Captured(keys) => {
+            let check = spoken_input::check_combo(&keys);
+            let payload = CapturedKey {
+                name: spoken_input::combo_name(&keys),
+                keys,
+                refused: check.refused,
+                warning: check.warning,
+            };
+            let _ = app.emit("input-key-captured", payload);
+        }
+        Action::Start(ID_DICTATE) => dictation::send(if hold { dictation::Command::Begin } else { dictation::Command::Toggle }),
+        Action::Stop(ID_DICTATE) if hold => dictation::send(dictation::Command::End),
+        Action::Tap(ID_DICTATE) if !hold => dictation::send(dictation::Command::Toggle),
+        Action::Start(ID_RECORD) | Action::Tap(ID_RECORD) => toggle_recording(app),
+        _ => {}
+    }
+}
+
+/// Start or stop a call recording. Starting goes through the main window, so
+/// the consent step always runs.
+pub fn toggle_recording(app: &AppHandle) {
+    let now = now_ms();
+    if now.saturating_sub(LAST_RECORD_TOGGLE_MS.swap(now, Ordering::SeqCst)) < 1000 {
+        return;
+    }
+    crate::tray::toggle_recording(app);
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InputState {
+    settings: InputSettings,
+    dictation_key_name: String,
+    record_key_name: String,
+    /// "running", "needs_permission", "idle", "unsupported" or "failed".
+    listener: String,
+    listener_error: Option<String>,
+    permission_granted: bool,
+    /// "windows", "macos" or "other".
+    platform: &'static str,
+    /// Whether the "call detected" prompt can name the application.
+    call_detect_names_apps: bool,
+    chime_styles: Vec<(u8, &'static str)>,
+}
+
+fn state() -> InputState {
+    let settings = settings();
+    let (listener, listener_error) = match spoken_input::status() {
+        ListenerStatus::Running => ("running", None),
+        ListenerStatus::NeedsPermission => ("needs_permission", None),
+        ListenerStatus::NotStarted => ("idle", None),
+        ListenerStatus::Unsupported => ("unsupported", None),
+        ListenerStatus::Failed(reason) => ("failed", Some(reason)),
+    };
+    InputState {
+        dictation_key_name: spoken_input::combo_name(&settings.dictation_keys),
+        record_key_name: spoken_input::combo_name(&settings.record_keys),
+        settings,
+        listener: listener.into(),
+        listener_error,
+        permission_granted: spoken_input::input_permission_granted(),
+        platform: if cfg!(windows) {
+            "windows"
+        } else if cfg!(target_os = "macos") {
+            "macos"
+        } else {
+            "other"
+        },
+        call_detect_names_apps: cfg!(windows),
+        chime_styles: spoken_input::sound::CHIME_STYLES.to_vec(),
+    }
+}
+
+#[tauri::command]
+pub fn input_get_state() -> InputState {
+    state()
+}
+
+#[tauri::command]
+pub fn input_set_settings(app: AppHandle, settings: InputSettings) -> Result<InputState, String> {
+    let mut next = settings;
+    for keys in [&mut next.dictation_keys, &mut next.record_keys] {
+        keys.sort_unstable();
+        keys.dedup();
+        if !keys.is_empty() {
+            if let Some(reason) = spoken_input::check_combo(keys).refused {
+                return Err(reason);
+            }
+        }
+    }
+    if !next.dictation_keys.is_empty() && next.dictation_keys == next.record_keys {
+        return Err("Dictation and call recording need different keys.".into());
+    }
+    if next.dictation_mode != "toggle" {
+        next.dictation_mode = "hold".into();
+    }
+    if !spoken_input::sound::CHIME_STYLES.iter().any(|(id, _)| *id == next.chime_style) {
+        next.chime_style = spoken_input::sound::DEFAULT_CHIME_STYLE;
+    }
+    next.ignored_apps.sort();
+    next.ignored_apps.dedup();
+
+    let was_enabled = self::settings().dictation_enabled;
+    save(&app, &next)?;
+    let now_enabled = next.dictation_enabled;
+    if let Ok(mut current) = SETTINGS.write() {
+        *current = next;
+    }
+    apply_bindings();
+    if now_enabled && !was_enabled {
+        dictation::preload_model();
+    }
+    Ok(state())
+}
+
+/// The next keys pressed are reported in an "input-key-captured" event.
+#[tauri::command]
+pub fn input_begin_capture() -> InputState {
+    ensure_listener();
+    spoken_input::begin_capture();
+    state()
+}
+
+#[tauri::command]
+pub fn input_cancel_capture() {
+    spoken_input::cancel_capture();
+}
+
+/// Play a chime and return when it has finished. Used for previews and just
+/// before a call recording starts.
+#[tauri::command]
+pub async fn input_play_chime(style: Option<u8>, start: bool, only_if_enabled: Option<bool>) -> Result<(), String> {
+    let settings = settings();
+    if only_if_enabled.unwrap_or(false) && !settings.chimes {
+        return Ok(());
+    }
+    let style = style.unwrap_or(settings.chime_style);
+    tauri::async_runtime::spawn_blocking(move || dictation::play_chime_blocking(style, start))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Open the system page where the permission for listening to keys is granted.
+#[tauri::command]
+pub fn input_open_permission_settings() -> Result<(), String> {
+    if cfg!(target_os = "macos") {
+        open::that("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+            .map_err(|e| e.to_string())
+    } else {
+        Ok(())
+    }
+}
+
+/// Add an application to the list the "call detected" prompt ignores.
+pub fn ignore_app(app: &AppHandle, name: &str) {
+    let mut next = settings();
+    if name.is_empty() || next.ignored_apps.iter().any(|a| a == name) {
+        return;
+    }
+    next.ignored_apps.push(name.to_string());
+    next.ignored_apps.sort();
+    if let Err(error) = save(app, &next) {
+        log::error!("Could not save the ignored app: {}", error);
+    }
+    if let Ok(mut current) = SETTINGS.write() {
+        *current = next;
+    }
+}

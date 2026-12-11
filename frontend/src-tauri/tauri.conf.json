@@ -75,6 +75,16 @@
                             ]
                         }
                     ]
+                },
+                {
+                    "identifier": "overlay",
+                    "description": "Dictation indicator and call prompt: no file or plugin access",
+                    "windows": [
+                        "overlay"
+                    ],
+                    "permissions": [
+                        "core:event:default"
+                    ]
                 }
             ]
         }
@@ -113,7 +123,11 @@
         ],
         "linux": {
             "deb": {
-                "depends": ["libvulkan1", "libpulse0", "libasound2"]
+                "depends": [
+                    "libvulkan1",
+                    "libpulse0",
+                    "libasound2"
+                ]
             }
         },
         "macOS": {

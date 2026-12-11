@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core"
 import Analytics from "@/lib/analytics"
 import { useConfig, NotificationSettings } from "@/contexts/ConfigContext"
 import { TeamFolderSettings } from "./TeamFolderSettings"
+import { ShortcutSettings } from "./ShortcutSettings"
 
 export function PreferenceSettings() {
   const {
@@ -158,6 +159,8 @@ export function PreferenceSettings() {
           <Switch checked={notificationsEnabledValue} onCheckedChange={setNotificationsEnabled} />
         </div>
       </div>
+
+      <ShortcutSettings />
 
       <TeamFolderSettings />
 

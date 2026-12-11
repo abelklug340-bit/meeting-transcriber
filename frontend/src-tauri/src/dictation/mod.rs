@@ -1,0 +1,383 @@
+//! Dictation: hold (or press) a key, speak, and the text is pasted wherever
+//! the cursor is. Runs on its own thread, which owns the microphone stream.
+//!
+//! Nothing dictated is saved: the audio is dropped after transcription and
+//! the text only passes through the clipboard.
+
+use crate::overlay;
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use once_cell::sync::OnceCell;
+use spoken_input::sound;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::AppHandle;
+
+/// Longest single dictation. Reaching it ends the dictation as if the key was released.
+const MAX_SECONDS: u64 = 300;
+/// Anything shorter than this is treated as an accidental press.
+const MIN_SECONDS: f32 = 0.25;
+const MODEL_RATE: u32 = 16_000;
+
+pub enum Command {
+    Begin,
+    End,
+    Toggle,
+    /// Play a chime; the sender is told when it has finished.
+    Chime { style: u8, start: bool, done: Option<Sender<()>> },
+}
+
+static COMMANDS: OnceCell<Mutex<Sender<Command>>> = OnceCell::new();
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// True while the microphone is open for dictation or text is being produced.
+pub fn is_active() -> bool {
+    ACTIVE.load(Ordering::SeqCst)
+}
+
+pub fn send(command: Command) {
+    if let Some(tx) = COMMANDS.get() {
+        if let Ok(tx) = tx.lock() {
+            let _ = tx.send(command);
+        }
+    }
+}
+
+/// Play a chime and wait until it has finished (at most one second).
+pub fn play_chime_blocking(style: u8, start: bool) {
+    let (done_tx, done_rx) = mpsc::channel();
+    send(Command::Chime { style, start, done: Some(done_tx) });
+    let _ = done_rx.recv_timeout(Duration::from_secs(1));
+}
+
+/// Load the speech model in the background so the first dictation is fast.
+pub fn preload_model() {
+    tauri::async_runtime::spawn(async {
+        if let Err(error) = ensure_model().await {
+            log::info!("Dictation model not ready yet: {}", error);
+        }
+    });
+}
+
+async fn ensure_model() -> Result<(), String> {
+    crate::parakeet_engine::commands::parakeet_init().await?;
+    crate::parakeet_engine::commands::parakeet_validate_model_ready().await.map(|_| ())
+}
+
+struct Listening {
+    _stream: cpal::Stream,
+    buffer: Arc<Mutex<Vec<f32>>>,
+    rate: u32,
+    since: Instant,
+}
+
+pub fn start_worker(app: AppHandle) {
+    let (tx, rx) = mpsc::channel::<Command>();
+    if COMMANDS.set(Mutex::new(tx)).is_err() {
+        return;
+    }
+    let spawned = std::thread::Builder::new().name("spoken-dictation".into()).spawn(move || {
+        let mut listening: Option<Listening> = None;
+        loop {
+            let command = match rx.recv_timeout(Duration::from_millis(250)) {
+                Ok(command) => Some(command),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => break,
+            };
+            let timed_out = listening.as_ref().map_or(false, |l| l.since.elapsed().as_secs() >= MAX_SECONDS);
+            match command {
+                Some(Command::Begin) | Some(Command::Toggle) if listening.is_none() => {
+                    listening = begin(&app);
+                    ACTIVE.store(listening.is_some(), Ordering::SeqCst);
+                }
+                Some(Command::End) | Some(Command::Toggle) if listening.is_some() => {
+                    if let Some(session) = listening.take() {
+                        finish(&app, session);
+                    }
+                    ACTIVE.store(false, Ordering::SeqCst);
+                    // Presses made while the text was being produced are dropped,
+                    // not replayed late.
+                    while rx.try_recv().is_ok() {}
+                }
+                Some(Command::Chime { style, start, done }) => {
+                    if listening.is_none() {
+                        play(&sound::chime(style, start));
+                    }
+                    if let Some(done) = done {
+                        let _ = done.send(());
+                    }
+                }
+                _ if timed_out => {
+                    if let Some(session) = listening.take() {
+                        finish(&app, session);
+                    }
+                    ACTIVE.store(false, Ordering::SeqCst);
+                }
+                _ => {}
+            }
+        }
+    });
+    if let Err(error) = spawned {
+        log::error!("Could not start the dictation thread: {}", error);
+    }
+}
+
+fn begin(app: &AppHandle) -> Option<Listening> {
+    if tauri::async_runtime::block_on(crate::is_recording()) {
+        overlay::flash_pill(app, "error", "Dictation is off while a call is being recorded", 2200);
+        return None;
+    }
+    preload_model();
+
+    let buffer = Arc::new(Mutex::new(Vec::<f32>::new()));
+    let armed = Arc::new(AtomicBool::new(false));
+    let (stream, rate) = match open_microphone(buffer.clone(), armed.clone()) {
+        Ok(opened) => opened,
+        Err(error) => {
+            log::error!("Dictation could not open the microphone: {}", error);
+            overlay::flash_pill(app, "error", "Could not open the microphone", 2500);
+            return None;
+        }
+    };
+    overlay::show_pill(app, "listening", "Listening");
+    let settings = crate::hotkeys::settings();
+    if settings.chimes {
+        play(&sound::chime(settings.chime_style, true));
+    }
+    // Only keep audio from after the chime, so the chime is never transcribed.
+    armed.store(true, Ordering::SeqCst);
+    Some(Listening { _stream: stream, buffer, rate, since: Instant::now() })
+}
+
+fn finish(app: &AppHandle, session: Listening) {
+    let Listening { _stream, buffer, rate, .. } = session;
+    drop(_stream);
+    let samples = buffer.lock().map(|mut b| std::mem::take(&mut *b)).unwrap_or_default();
+    if (samples.len() as f32) < MIN_SECONDS * rate as f32 {
+        overlay::hide(app);
+        return;
+    }
+    overlay::show_pill(app, "working", "Transcribing");
+
+    let text = tauri::async_runtime::block_on(transcribe(samples, rate));
+    let text = match text {
+        Ok(text) => text.trim().to_string(),
+        Err(error) => {
+            log::error!("Dictation failed: {}", error);
+            let message = if error.contains("No Parakeet models") || error.contains("not initialized") {
+                "Dictation needs the Parakeet model. Download it in Settings, Transcription."
+            } else {
+                "Could not transcribe that"
+            };
+            overlay::flash_pill(app, "error", message, 3500);
+            return;
+        }
+    };
+    if text.is_empty() {
+        overlay::flash_pill(app, "error", "Didn't catch that", 1500);
+        return;
+    }
+
+    match paste(&text) {
+        Ok(()) => {
+            let settings = crate::hotkeys::settings();
+            if settings.chimes {
+                play(&sound::chime(settings.chime_style, false));
+            }
+            overlay::hide(app);
+        }
+        Err(error) => {
+            log::error!("Dictation could not paste: {}", error);
+            overlay::flash_pill(app, "error", "Text is on the clipboard. Paste it yourself.", 3500);
+        }
+    }
+}
+
+async fn transcribe(samples: Vec<f32>, rate: u32) -> Result<String, String> {
+    ensure_model().await?;
+    let mut samples = if rate == MODEL_RATE {
+        samples
+    } else {
+        crate::audio::audio_processing::resample_audio(&samples, rate, MODEL_RATE)
+    };
+    // Very short clips are padded with silence; the model is unreliable below a second.
+    if samples.len() < MODEL_RATE as usize {
+        samples.resize(MODEL_RATE as usize, 0.0);
+    }
+    let mut parts = Vec::new();
+    for piece in sound::split_at_quiet(&samples, MODEL_RATE, 25.0, 4.0) {
+        let text = crate::parakeet_engine::commands::parakeet_transcribe_audio(piece).await?;
+        let text = text.trim();
+        if !text.is_empty() {
+            parts.push(text.to_string());
+        }
+    }
+    Ok(parts.join(" "))
+}
+
+/// Put the text on the clipboard, send the paste keystroke, then put back
+/// whatever text was on the clipboard before.
+fn paste(text: &str) -> Result<(), String> {
+    // Wait for the dictation key to be released, so a held modifier does not
+    // turn the paste into a different shortcut.
+    let waited = Instant::now();
+    while spoken_input::keys_down() > 0 && waited.elapsed() < Duration::from_millis(800) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    let previous = clipboard.get_text().ok();
+    // A trailing space keeps one dictation from running into the next.
+    clipboard.set_text(format!("{text} ")).map_err(|e| e.to_string())?;
+    std::thread::sleep(Duration::from_millis(60));
+    spoken_input::send_paste()?;
+    if let Some(previous) = previous {
+        // Give the other application time to read the clipboard first.
+        std::thread::sleep(Duration::from_millis(350));
+        let _ = clipboard.set_text(previous);
+    }
+    Ok(())
+}
+
+fn push_frames(buffer: &Mutex<Vec<f32>>, channels: usize, limit: usize, samples: impl Iterator<Item = f32>) {
+    let Ok(mut buffer) = buffer.lock() else { return };
+    let mut sum = 0.0f32;
+    let mut count = 0usize;
+    for sample in samples {
+        sum += sample;
+        count += 1;
+        if count == channels {
+            if buffer.len() < limit {
+                buffer.push(sum / channels as f32);
+            }
+            sum = 0.0;
+            count = 0;
+        }
+    }
+}
+
+fn open_microphone(buffer: Arc<Mutex<Vec<f32>>>, armed: Arc<AtomicBool>) -> Result<(cpal::Stream, u32), String> {
+    let device = cpal::default_host().default_input_device().ok_or("No microphone found")?;
+    let config = device.default_input_config().map_err(|e| e.to_string())?;
+    let channels = config.channels().max(1) as usize;
+    let rate = config.sample_rate().0;
+    let format = config.sample_format();
+    let config: cpal::StreamConfig = config.into();
+    let limit = rate as usize * (MAX_SECONDS as usize + 5);
+    let on_error = |error| log::error!("Dictation microphone error: {}", error);
+
+    let stream = match format {
+        cpal::SampleFormat::F32 => device.build_input_stream(
+            &config,
+            move |data: &[f32], _: &cpal::InputCallbackInfo| {
+                if armed.load(Ordering::Relaxed) {
+                    push_frames(&buffer, channels, limit, data.iter().copied());
+                }
+            },
+            on_error,
+            None,
+        ),
+        cpal::SampleFormat::I16 => device.build_input_stream(
+            &config,
+            move |data: &[i16], _: &cpal::InputCallbackInfo| {
+                if armed.load(Ordering::Relaxed) {
+                    push_frames(&buffer, channels, limit, data.iter().map(|s| *s as f32 / 32768.0));
+                }
+            },
+            on_error,
+            None,
+        ),
+        cpal::SampleFormat::I32 => device.build_input_stream(
+            &config,
+            move |data: &[i32], _: &cpal::InputCallbackInfo| {
+                if armed.load(Ordering::Relaxed) {
+                    push_frames(&buffer, channels, limit, data.iter().map(|s| *s as f32 / 2_147_483_648.0));
+                }
+            },
+            on_error,
+            None,
+        ),
+        cpal::SampleFormat::U16 => device.build_input_stream(
+            &config,
+            move |data: &[u16], _: &cpal::InputCallbackInfo| {
+                if armed.load(Ordering::Relaxed) {
+                    push_frames(&buffer, channels, limit, data.iter().map(|s| (*s as f32 - 32768.0) / 32768.0));
+                }
+            },
+            on_error,
+            None,
+        ),
+        other => return Err(format!("Unsupported microphone format: {other:?}")),
+    }
+    .map_err(|e| e.to_string())?;
+    stream.play().map_err(|e| e.to_string())?;
+    Ok((stream, rate))
+}
+
+/// Play a short sound on the default output and wait for it to finish.
+fn play(sound_48k: &[f32]) {
+    if let Err(error) = try_play(sound_48k) {
+        log::warn!("Could not play the chime: {}", error);
+    }
+}
+
+fn try_play(sound_48k: &[f32]) -> Result<(), String> {
+    let device = cpal::default_host().default_output_device().ok_or("No speaker found")?;
+    let config = device.default_output_config().map_err(|e| e.to_string())?;
+    let channels = config.channels().max(1) as usize;
+    let rate = config.sample_rate().0;
+    let format = config.sample_format();
+    let config: cpal::StreamConfig = config.into();
+
+    let samples = Arc::new(sound::resample_linear(sound_48k, sound::CHIME_RATE, rate));
+    let millis = samples.len() as u64 * 1000 / rate.max(1) as u64;
+    let position = Arc::new(AtomicUsize::new(0));
+    let on_error = |error| log::warn!("Chime output error: {}", error);
+
+    // Each output frame takes the next chime sample, repeated on every channel.
+    fn fill<T: Copy>(out: &mut [T], channels: usize, samples: &[f32], position: &AtomicUsize, convert: impl Fn(f32) -> T) {
+        for frame in out.chunks_mut(channels) {
+            let index = position.fetch_add(1, Ordering::Relaxed);
+            let value = convert(samples.get(index).copied().unwrap_or(0.0));
+            frame.iter_mut().for_each(|slot| *slot = value);
+        }
+    }
+
+    let (s, p) = (samples.clone(), position.clone());
+    let stream = match format {
+        cpal::SampleFormat::F32 => device.build_output_stream(
+            &config,
+            move |out: &mut [f32], _: &cpal::OutputCallbackInfo| fill(out, channels, &s, &p, |v| v),
+            on_error,
+            None,
+        ),
+        cpal::SampleFormat::I16 => device.build_output_stream(
+            &config,
+            move |out: &mut [i16], _: &cpal::OutputCallbackInfo| fill(out, channels, &s, &p, |v| (v * 32767.0) as i16),
+            on_error,
+            None,
+        ),
+        cpal::SampleFormat::I32 => device.build_output_stream(
+            &config,
+            move |out: &mut [i32], _: &cpal::OutputCallbackInfo| {
+                fill(out, channels, &s, &p, |v| (v * 2_147_483_647.0) as i32)
+            },
+            on_error,
+            None,
+        ),
+        cpal::SampleFormat::U16 => device.build_output_stream(
+            &config,
+            move |out: &mut [u16], _: &cpal::OutputCallbackInfo| {
+                fill(out, channels, &s, &p, |v| ((v * 32767.0) + 32768.0) as u16)
+            },
+            on_error,
+            None,
+        ),
+        other => return Err(format!("Unsupported speaker format: {other:?}")),
+    }
+    .map_err(|e| e.to_string())?;
+    stream.play().map_err(|e| e.to_string())?;
+    std::thread::sleep(Duration::from_millis(millis + 90));
+    Ok(())
+}

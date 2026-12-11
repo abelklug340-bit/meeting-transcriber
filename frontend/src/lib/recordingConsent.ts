@@ -8,6 +8,7 @@
  * being asked.
  */
 import { load } from '@tauri-apps/plugin-store';
+import { playRecordingStartChime } from '@/lib/inputSettings';
 
 export const RECORDING_CONSENT_DECLINED = 'RECORDING_CONSENT_DECLINED';
 
@@ -71,5 +72,7 @@ export async function requestRecordingConsent(meetingName: string): Promise<bool
     console.error('Failed to write recording consent log:', error);
     return false;
   }
+  // Played before capture starts, so the chime is never part of the recording.
+  await playRecordingStartChime();
   return true;
 }

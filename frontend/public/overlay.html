@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>SpOken</title>
+    <link rel="stylesheet" href="/overlay.css" />
+  </head>
+  <body>
+    <div id="pill" class="pill" hidden>
+      <span id="pill-icon" class="icon"></span>
+      <span id="pill-text"></span>
+    </div>
+    <div id="prompt" class="prompt" hidden>
+      <div class="prompt-title">Call detected</div>
+      <div id="prompt-text" class="prompt-text"></div>
+      <div class="prompt-actions">
+        <button id="prompt-start" class="primary" type="button">Start recording</button>
+        <button id="prompt-dismiss" type="button">Not now</button>
+        <button id="prompt-never" class="quiet" type="button" hidden></button>
+      </div>
+    </div>
+    <script src="/overlay.js"></script>
+  </body>
+</html>

@@ -1,0 +1,427 @@
+//! Key-binding matching. Pure logic with no operating-system calls, so it can
+//! be unit tested anywhere.
+//!
+//! A binding is a set of keys that must all be held with nothing else held.
+//! Bindings made only of modifier keys (a lone Control, say) start after a
+//! short hold, so ordinary shortcuts such as Ctrl+C never trigger them.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A key or mouse button. Keyboard keys use the platform's own key code;
+/// mouse buttons are `MOUSE_BASE + button number`.
+pub type Key = u32;
+pub const MOUSE_BASE: Key = 0x1000;
+
+pub fn is_mouse(key: Key) -> bool {
+    key >= MOUSE_BASE
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Binding {
+    pub id: u32,
+    pub keys: BTreeSet<Key>,
+}
+
+impl Binding {
+    pub fn new(id: u32, keys: &[Key]) -> Self {
+        Self { id, keys: keys.iter().copied().collect() }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// The binding is now held.
+    Start(u32),
+    /// A held binding was released.
+    Stop(u32),
+    /// A modifier-only binding was pressed and released quickly.
+    Tap(u32),
+    /// Capture mode finished with these keys.
+    Captured(Vec<Key>),
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Outcome {
+    /// Hide this event from other applications.
+    pub swallow: bool,
+    /// The event completed a binding (the platform may need to mask the key).
+    pub engaged: bool,
+    pub actions: Vec<Action>,
+}
+
+struct Pending {
+    id: u32,
+    deadline_ms: u64,
+}
+
+pub struct Matcher {
+    is_modifier: fn(Key) -> bool,
+    hold_delay_ms: u64,
+    bindings: Vec<Binding>,
+    /// Keys currently held, with the time each was pressed.
+    down: BTreeMap<Key, u64>,
+    swallowed: BTreeSet<Key>,
+    active: Option<u32>,
+    pending: Option<Pending>,
+    capturing: bool,
+    capture_best: BTreeSet<Key>,
+    capture_keys: BTreeSet<Key>,
+}
+
+impl Matcher {
+    pub fn new(is_modifier: fn(Key) -> bool, hold_delay_ms: u64) -> Self {
+        Self {
+            is_modifier,
+            hold_delay_ms,
+            bindings: Vec::new(),
+            down: BTreeMap::new(),
+            swallowed: BTreeSet::new(),
+            active: None,
+            pending: None,
+            capturing: false,
+            capture_best: BTreeSet::new(),
+            capture_keys: BTreeSet::new(),
+        }
+    }
+
+    /// Replace the bindings. A binding that is held right now is released.
+    pub fn set_bindings(&mut self, bindings: Vec<Binding>) -> Vec<Action> {
+        let mut actions = Vec::new();
+        if let Some(id) = self.active.take() {
+            actions.push(Action::Stop(id));
+        }
+        self.pending = None;
+        self.bindings = bindings.into_iter().filter(|b| !b.keys.is_empty()).collect();
+        actions
+    }
+
+    pub fn uses_mouse(&self) -> bool {
+        self.capturing || self.bindings.iter().any(|b| b.keys.iter().any(|k| is_mouse(*k)))
+    }
+
+    pub fn begin_capture(&mut self) -> Vec<Action> {
+        let mut actions = Vec::new();
+        if let Some(id) = self.active.take() {
+            actions.push(Action::Stop(id));
+        }
+        self.pending = None;
+        self.capturing = true;
+        self.capture_best.clear();
+        self.capture_keys.clear();
+        actions
+    }
+
+    pub fn cancel_capture(&mut self) {
+        self.capturing = false;
+        self.capture_best.clear();
+        self.capture_keys.clear();
+    }
+
+    pub fn is_capturing(&self) -> bool {
+        self.capturing
+    }
+
+    /// Number of keys currently held (as far as we know).
+    pub fn keys_down(&self) -> usize {
+        self.down.len()
+    }
+
+    fn binding(&self, id: u32) -> Option<&Binding> {
+        self.bindings.iter().find(|b| b.id == id)
+    }
+
+    fn exact_match(&self) -> Option<&Binding> {
+        self.bindings
+            .iter()
+            .find(|b| b.keys.len() == self.down.len() && b.keys.iter().all(|k| self.down.contains_key(k)))
+    }
+
+    pub fn on_key(&mut self, key: Key, pressed: bool, now_ms: u64) -> Outcome {
+        if self.capturing {
+            return self.on_capture_key(key, pressed, now_ms);
+        }
+        let mut out = Outcome::default();
+
+        if pressed {
+            if self.down.contains_key(&key) {
+                // Auto-repeat of a key that is already held.
+                out.swallow = self.swallowed.contains(&key);
+                return out;
+            }
+            self.down.insert(key, now_ms);
+
+            if self.active.is_some() {
+                return out;
+            }
+            match self.exact_match().map(|b| (b.id, b.keys.iter().all(|k| (self.is_modifier)(*k)))) {
+                Some((id, true)) => {
+                    self.pending = Some(Pending { id, deadline_ms: now_ms + self.hold_delay_ms });
+                    out.engaged = true;
+                }
+                Some((id, false)) => {
+                    self.pending = None;
+                    self.active = Some(id);
+                    out.engaged = true;
+                    out.actions.push(Action::Start(id));
+                    if !(self.is_modifier)(key) {
+                        out.swallow = true;
+                        self.swallowed.insert(key);
+                    }
+                }
+                None => {
+                    // Another key joined a held modifier: it is an ordinary shortcut.
+                    self.pending = None;
+                }
+            }
+        } else {
+            self.down.remove(&key);
+            out.swallow = self.swallowed.remove(&key);
+
+            if let Some(id) = self.active {
+                if self.binding(id).map_or(true, |b| b.keys.contains(&key)) {
+                    self.active = None;
+                    out.actions.push(Action::Stop(id));
+                }
+            }
+            if let Some(p) = &self.pending {
+                let id = p.id;
+                if self.binding(id).map_or(true, |b| b.keys.contains(&key)) {
+                    self.pending = None;
+                    out.actions.push(Action::Tap(id));
+                }
+            }
+        }
+        out
+    }
+
+    fn on_capture_key(&mut self, key: Key, pressed: bool, now_ms: u64) -> Outcome {
+        let mut out = Outcome::default();
+        if pressed {
+            self.down.insert(key, now_ms);
+            self.capture_keys.insert(key);
+            self.swallowed.insert(key);
+            if self.capture_keys.len() >= self.capture_best.len() {
+                self.capture_best = self.capture_keys.clone();
+            }
+            out.swallow = true;
+            out.engaged = true;
+        } else {
+            self.down.remove(&key);
+            out.swallow = self.swallowed.remove(&key);
+            if self.capture_keys.remove(&key) && self.capture_keys.is_empty() && !self.capture_best.is_empty() {
+                let keys: Vec<Key> = self.capture_best.iter().copied().collect();
+                self.cancel_capture();
+                out.actions.push(Action::Captured(keys));
+            }
+        }
+        out
+    }
+
+    /// Call regularly. Starts a modifier-only binding once it has been held
+    /// alone for the hold delay.
+    pub fn on_tick(&mut self, now_ms: u64) -> Vec<Action> {
+        let mut actions = Vec::new();
+        if let Some(p) = &self.pending {
+            if now_ms >= p.deadline_ms {
+                let id = p.id;
+                self.pending = None;
+                if self.exact_match().map(|b| b.id) == Some(id) {
+                    self.active = Some(id);
+                    actions.push(Action::Start(id));
+                }
+            }
+        }
+        actions
+    }
+
+    /// Forget keys the operating system says are no longer held. Guards
+    /// against a missed release (for example across a lock screen), which
+    /// would otherwise stop every binding from matching. Only keys held for
+    /// longer than `min_age_ms` and not hidden by us are checked.
+    pub fn prune(&mut self, now_ms: u64, min_age_ms: u64, os_is_down: impl Fn(Key) -> bool) -> Vec<Action> {
+        let stale: Vec<Key> = self
+            .down
+            .iter()
+            .filter(|(k, since)| {
+                now_ms.saturating_sub(**since) >= min_age_ms && !self.swallowed.contains(k) && !os_is_down(**k)
+            })
+            .map(|(k, _)| *k)
+            .collect();
+        let mut actions = Vec::new();
+        for key in stale {
+            actions.extend(self.on_key(key, false, now_ms).actions.into_iter().filter(|a| !matches!(a, Action::Tap(_))));
+        }
+        actions
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CTRL: Key = 1;
+    const SHIFT: Key = 2;
+    const WIN: Key = 3;
+    const SPACE: Key = 10;
+    const C: Key = 11;
+    const F9: Key = 12;
+    const SIDE: Key = MOUSE_BASE + 4;
+
+    fn is_mod(k: Key) -> bool {
+        k < 10
+    }
+
+    fn matcher(bindings: Vec<Binding>) -> Matcher {
+        let mut m = Matcher::new(is_mod, 200);
+        m.set_bindings(bindings);
+        m
+    }
+
+    #[test]
+    fn single_key_starts_stops_and_is_hidden() {
+        let mut m = matcher(vec![Binding::new(1, &[F9])]);
+        let down = m.on_key(F9, true, 0);
+        assert!(down.swallow);
+        assert_eq!(down.actions, vec![Action::Start(1)]);
+        // auto-repeat stays hidden and does nothing
+        let rep = m.on_key(F9, true, 30);
+        assert!(rep.swallow && rep.actions.is_empty());
+        let up = m.on_key(F9, false, 500);
+        assert!(up.swallow);
+        assert_eq!(up.actions, vec![Action::Stop(1)]);
+    }
+
+    #[test]
+    fn combination_hides_only_the_non_modifier() {
+        let mut m = matcher(vec![Binding::new(1, &[CTRL, SPACE])]);
+        let ctrl = m.on_key(CTRL, true, 0);
+        assert!(!ctrl.swallow && ctrl.actions.is_empty());
+        let space = m.on_key(SPACE, true, 10);
+        assert!(space.swallow);
+        assert_eq!(space.actions, vec![Action::Start(1)]);
+        let up = m.on_key(CTRL, false, 300);
+        assert!(!up.swallow);
+        assert_eq!(up.actions, vec![Action::Stop(1)]);
+        assert!(m.on_key(SPACE, false, 310).swallow);
+    }
+
+    #[test]
+    fn lone_modifier_needs_a_hold() {
+        let mut m = matcher(vec![Binding::new(1, &[CTRL])]);
+        let down = m.on_key(CTRL, true, 0);
+        assert!(!down.swallow && down.engaged && down.actions.is_empty());
+        assert!(m.on_tick(100).is_empty());
+        assert_eq!(m.on_tick(200), vec![Action::Start(1)]);
+        assert_eq!(m.on_key(CTRL, false, 900).actions, vec![Action::Stop(1)]);
+    }
+
+    #[test]
+    fn ctrl_c_does_not_trigger_a_ctrl_binding() {
+        let mut m = matcher(vec![Binding::new(1, &[CTRL])]);
+        m.on_key(CTRL, true, 0);
+        let c = m.on_key(C, true, 50);
+        assert!(!c.swallow && c.actions.is_empty());
+        assert!(m.on_tick(400).is_empty());
+        assert!(m.on_key(C, false, 420).actions.is_empty());
+        assert!(m.on_key(CTRL, false, 430).actions.is_empty());
+    }
+
+    #[test]
+    fn quick_press_of_a_modifier_is_a_tap() {
+        let mut m = matcher(vec![Binding::new(1, &[WIN])]);
+        m.on_key(WIN, true, 0);
+        assert_eq!(m.on_key(WIN, false, 80).actions, vec![Action::Tap(1)]);
+        assert!(m.on_tick(400).is_empty());
+    }
+
+    #[test]
+    fn extra_key_held_first_blocks_the_binding() {
+        let mut m = matcher(vec![Binding::new(1, &[F9])]);
+        m.on_key(SHIFT, true, 0);
+        let f9 = m.on_key(F9, true, 10);
+        assert!(!f9.swallow && f9.actions.is_empty());
+    }
+
+    #[test]
+    fn two_bindings_are_told_apart() {
+        let mut m = matcher(vec![Binding::new(1, &[CTRL]), Binding::new(2, &[CTRL, SHIFT])]);
+        m.on_key(CTRL, true, 0);
+        m.on_key(SHIFT, true, 50);
+        assert_eq!(m.on_tick(260), vec![Action::Start(2)]);
+        assert_eq!(m.on_key(SHIFT, false, 600).actions, vec![Action::Stop(2)]);
+    }
+
+    #[test]
+    fn mouse_side_button_works_and_is_hidden() {
+        let mut m = matcher(vec![Binding::new(7, &[SIDE])]);
+        assert!(m.uses_mouse());
+        let down = m.on_key(SIDE, true, 0);
+        assert!(down.swallow);
+        assert_eq!(down.actions, vec![Action::Start(7)]);
+        assert_eq!(m.on_key(SIDE, false, 100).actions, vec![Action::Stop(7)]);
+    }
+
+    #[test]
+    fn capture_returns_the_largest_set_held_and_hides_everything() {
+        let mut m = matcher(vec![Binding::new(1, &[F9])]);
+        m.begin_capture();
+        assert!(m.uses_mouse());
+        assert!(m.on_key(CTRL, true, 0).swallow);
+        assert!(m.on_key(SHIFT, true, 10).swallow);
+        assert!(m.on_key(SPACE, true, 20).swallow);
+        assert!(m.on_key(SPACE, false, 30).actions.is_empty());
+        assert!(m.on_key(SHIFT, false, 40).actions.is_empty());
+        let last = m.on_key(CTRL, false, 50);
+        assert!(last.swallow);
+        assert_eq!(last.actions, vec![Action::Captured(vec![CTRL, SHIFT, SPACE])]);
+        assert!(!m.is_capturing());
+        // bindings work again afterwards
+        assert_eq!(m.on_key(F9, true, 100).actions, vec![Action::Start(1)]);
+    }
+
+    #[test]
+    fn capture_of_one_key() {
+        let mut m = matcher(vec![]);
+        m.begin_capture();
+        m.on_key(WIN, true, 0);
+        assert_eq!(m.on_key(WIN, false, 10).actions, vec![Action::Captured(vec![WIN])]);
+    }
+
+    #[test]
+    fn changing_bindings_releases_a_held_one() {
+        let mut m = matcher(vec![Binding::new(1, &[F9])]);
+        m.on_key(F9, true, 0);
+        assert_eq!(m.set_bindings(vec![]), vec![Action::Stop(1)]);
+        // the release of the hidden key is still hidden
+        assert!(m.on_key(F9, false, 10).swallow);
+    }
+
+    #[test]
+    fn prune_recovers_from_a_missed_release() {
+        let mut m = matcher(vec![Binding::new(1, &[F9])]);
+        m.on_key(SHIFT, true, 0); // release never arrives
+        assert!(m.on_key(F9, true, 5000).actions.is_empty());
+        m.on_key(F9, false, 5010);
+        m.prune(6000, 2000, |_| false);
+        assert_eq!(m.keys_down(), 0);
+        assert_eq!(m.on_key(F9, true, 6100).actions, vec![Action::Start(1)]);
+    }
+
+    #[test]
+    fn prune_stops_a_held_modifier_binding_whose_release_was_missed() {
+        let mut m = matcher(vec![Binding::new(1, &[CTRL])]);
+        m.on_key(CTRL, true, 0);
+        assert_eq!(m.on_tick(200), vec![Action::Start(1)]);
+        assert_eq!(m.prune(3000, 2000, |_| false), vec![Action::Stop(1)]);
+    }
+
+    #[test]
+    fn prune_leaves_recent_and_really_held_keys() {
+        let mut m = matcher(vec![]);
+        m.on_key(SHIFT, true, 0);
+        m.prune(500, 2000, |_| false);
+        assert_eq!(m.keys_down(), 1);
+        m.prune(5000, 2000, |_| true);
+        assert_eq!(m.keys_down(), 1);
+    }
+}
