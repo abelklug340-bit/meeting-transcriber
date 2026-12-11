@@ -76,6 +76,9 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
 - **Chimes.** A short sound when dictation starts and finishes and when a call
   recording starts. Six styles (a short "soft pop" by default) and a mute
   switch in Settings.
+- **Quick picks for keys.** One-click choices such as Ctrl + Windows beside the
+  key picker, which also can no longer wait forever for a key release. New
+  Windows installs default to Ctrl + Windows.
 - **Recent dictations.** The last 20 dictations are kept on the laptop (text
   only, switch in Settings) so one that pasted into the wrong place can be
   copied again. Fixing a word there offers to add it to Your words.

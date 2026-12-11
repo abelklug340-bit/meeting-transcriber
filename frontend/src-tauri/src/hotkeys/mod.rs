@@ -56,9 +56,10 @@ pub struct InputSettings {
 
 impl Default for InputSettings {
     fn default() -> Self {
-        // Right Control: rarely used on its own, present on most keyboards.
+        // Windows: Ctrl + Windows, which every keyboard has and no app uses on
+        // its own. Mac: Right Control.
         let dictation_keys = if cfg!(windows) {
-            vec![0xA3]
+            vec![0x5B, 0xA2]
         } else if cfg!(target_os = "macos") {
             vec![62]
         } else {
@@ -246,6 +247,14 @@ pub struct InputState {
     /// Whether the "call detected" prompt can name the application.
     call_detect_names_apps: bool,
     chime_styles: Vec<(u8, &'static str)>,
+    /// One-click key choices for this system.
+    key_presets: Vec<KeyPreset>,
+}
+
+#[derive(Clone, Serialize)]
+pub struct KeyPreset {
+    name: String,
+    keys: Vec<u32>,
 }
 
 fn state() -> InputState {
@@ -273,6 +282,13 @@ fn state() -> InputState {
         },
         call_detect_names_apps: cfg!(windows),
         chime_styles: spoken_input::sound::CHIME_STYLES.to_vec(),
+        key_presets: spoken_input::key_presets()
+            .into_iter()
+            .map(|mut keys| {
+                keys.sort_unstable();
+                KeyPreset { name: spoken_input::combo_name(&keys), keys }
+            })
+            .collect(),
     }
 }
 

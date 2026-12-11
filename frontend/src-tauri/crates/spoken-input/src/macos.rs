@@ -106,6 +106,21 @@ pub fn is_modifier(key: Key) -> bool {
     key != KEY_CAPS && modifier_flag(key).is_some()
 }
 
+/// Position of a modifier in a combination's name: Control, Option, Shift, Command.
+pub fn name_order(key: Key) -> u8 {
+    match key {
+        59 | 62 => 0,
+        58 | 61 => 1,
+        54 | 55 => 3,
+        _ => 2,
+    }
+}
+
+/// Bindings offered as one-click choices. The first is the default.
+pub fn key_presets() -> Vec<Vec<Key>> {
+    vec![vec![61], vec![54], vec![59, 58]] // Right Option, Right Command, Control + Option
+}
+
 pub fn is_typing_key(key: Key) -> bool {
     matches!(key, 0..=50 | 51 | 65..=92) && key != 10
 }

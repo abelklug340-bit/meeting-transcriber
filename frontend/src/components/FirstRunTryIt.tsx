@@ -162,6 +162,16 @@ export function FirstRunTryIt() {
     }
   }, []);
 
+  const chooseKey = async (keys: number[]) => {
+    try {
+      const state = await getInputState();
+      setInput(await saveInputSettings({ ...state.settings, dictationKeys: keys }));
+      box.current?.focus();
+    } catch (cause) {
+      setError(typeof cause === 'string' ? cause : 'Could not change the key. Try it in Settings, Shortcuts.');
+    }
+  };
+
   if (!open) return null;
 
   const dictationOn = input?.settings.dictationEnabled ?? false;
@@ -287,6 +297,23 @@ export function FirstRunTryIt() {
                       <>
                         <Keycap label={keyName} held={held} />
                         <Wave active={held} />
+                        {(input?.keyPresets?.length ?? 0) > 1 && (
+                          <div className="flex flex-wrap items-center justify-center gap-2">
+                            <span className="text-xs text-gray-500">Use a different key:</span>
+                            {input?.keyPresets
+                              .filter((preset) => preset.name !== keyName)
+                              .slice(0, 3)
+                              .map((preset) => (
+                                <button
+                                  key={preset.name}
+                                  onClick={() => void chooseKey(preset.keys)}
+                                  className="px-2.5 py-1 text-xs rounded-lg border border-white bg-white/70 text-gray-700 hover:bg-white hover:border-indigo-300 transition"
+                                >
+                                  {preset.name}
+                                </button>
+                              ))}
+                          </div>
+                        )}
                       </>
                     )}
                   </div>

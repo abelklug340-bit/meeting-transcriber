@@ -192,9 +192,14 @@ pub fn key_name(key: Key) -> String {
 /// A readable name such as "Ctrl + Space", modifiers first.
 pub fn combo_name(keys: &[Key]) -> String {
     let mut sorted: Vec<Key> = keys.to_vec();
-    sorted.sort_by_key(|k| (!platform::is_modifier(*k), *k));
+    sorted.sort_by_key(|k| (!platform::is_modifier(*k), platform::name_order(*k), *k));
     sorted.dedup();
     sorted.iter().map(|k| key_name(*k)).collect::<Vec<_>>().join(" + ")
+}
+
+/// Bindings offered as one-click choices on this system, the default first.
+pub fn key_presets() -> Vec<Vec<Key>> {
+    platform::key_presets()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

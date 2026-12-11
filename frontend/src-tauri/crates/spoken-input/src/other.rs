@@ -12,6 +12,12 @@ pub fn bindings_changed() {}
 pub fn is_modifier(_key: Key) -> bool {
     false
 }
+pub fn name_order(_key: Key) -> u8 {
+    0
+}
+pub fn key_presets() -> Vec<Vec<Key>> {
+    Vec::new()
+}
 pub fn is_typing_key(_key: Key) -> bool {
     false
 }

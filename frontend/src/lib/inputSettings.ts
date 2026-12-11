@@ -36,6 +36,12 @@ export interface InputState {
   platform: 'windows' | 'macos' | 'other';
   callDetectNamesApps: boolean;
   chimeStyles: [number, string][];
+  keyPresets: KeyPreset[];
+}
+
+export interface KeyPreset {
+  name: string;
+  keys: number[];
 }
 
 export interface CapturedKey {

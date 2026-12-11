@@ -9,6 +9,7 @@ import {
   beginKeyCapture,
   cancelKeyCapture,
   CapturedKey,
+  KeyPreset,
   getInputState,
   InputSettings,
   InputState,
@@ -33,6 +34,11 @@ function KeyRow({
   keyName,
   capturing,
   pressed,
+  silent,
+  problem,
+  presets,
+  currentKeys,
+  onPick,
   disabled,
   onChange,
   onClear,
@@ -43,6 +49,13 @@ function KeyRow({
   keyName: string
   capturing: boolean
   pressed: string
+  /** Capture is on but no key has been heard for a while. */
+  silent: boolean
+  /** Why the last attempt was not saved. */
+  problem: string
+  presets: KeyPreset[]
+  currentKeys: number[]
+  onPick: (keys: number[]) => void
   disabled: boolean
   onChange: () => void
   onClear?: () => void
@@ -54,7 +67,11 @@ function KeyRow({
       <p className="text-sm text-gray-600 mt-1 mb-3">{help}</p>
       {capturing ? (
         <div className="flex flex-wrap items-center gap-3">
-          <span className="px-3 py-2 text-sm rounded-md border border-blue-400 bg-white text-blue-700 font-medium">
+          <span
+            className={`px-3 py-2 text-sm rounded-md border border-blue-400 bg-white text-blue-700 font-medium ${
+              pressed ? "" : "animate-pulse"
+            }`}
+          >
             {pressed ? `${pressed} + …` : "Press one key, or up to four together or one after another"}
           </span>
           {pressed && <span className="text-sm text-gray-600">Let go to save it</span>}
@@ -76,6 +93,30 @@ function KeyRow({
               Clear
             </button>
           )}
+        </div>
+      )}
+      {capturing && silent && !pressed && (
+        <p className="mt-3 text-sm text-amber-800">
+          SpOken isn't hearing your keyboard. Use a quick pick below, or restart SpOken and try again.
+        </p>
+      )}
+      {problem && !capturing && <p className="mt-3 text-sm text-red-700">Not saved: {problem}</p>}
+      {presets.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="text-sm text-gray-600">Quick picks:</span>
+          {presets.map((preset) => {
+            const selected = preset.keys.length === currentKeys.length && preset.keys.every((k) => currentKeys.includes(k))
+            return (
+              <button
+                key={preset.name}
+                className={`${buttonClass} ${selected ? "border-blue-500 text-blue-700 font-medium" : ""}`}
+                aria-pressed={selected}
+                onClick={() => onPick(preset.keys)}
+              >
+                {preset.name}
+              </button>
+            )
+          })}
         </div>
       )}
     </div>
@@ -138,11 +179,22 @@ export function ShortcutSettings() {
   const [state, setState] = useState<InputState | null>(null)
   const [capturing, setCapturing] = useState<Target | null>(null)
   const [pressed, setPressed] = useState("")
+  const [silent, setSilent] = useState(false)
+  const [problem, setProblem] = useState<{ target: Target; text: string } | null>(null)
+  const lastError = useRef("")
   const capturingRef = useRef<Target | null>(null)
   const stateRef = useRef<InputState | null>(null)
 
   capturingRef.current = capturing
   stateRef.current = state
+
+  // Say so when the picker is waiting but no key press is reaching SpOken.
+  useEffect(() => {
+    setSilent(false)
+    if (!capturing || pressed) return
+    const timer = window.setTimeout(() => setSilent(true), 5000)
+    return () => window.clearTimeout(timer)
+  }, [capturing, pressed])
 
   const refresh = useCallback(() => {
     getInputState()
@@ -156,7 +208,8 @@ export function ShortcutSettings() {
       if (message) toast.success(message)
       return true
     } catch (error) {
-      toast.error(typeof error === "string" ? error : "Could not save that setting")
+      lastError.current = typeof error === "string" ? error : "Could not save that setting"
+      toast.error(lastError.current)
       return false
     }
   }, [])
@@ -181,6 +234,7 @@ export function ShortcutSettings() {
       setPressed("")
       if (captured.refused) {
         toast.error(captured.refused)
+        setProblem({ target, text: captured.refused })
         return
       }
       const next: InputSettings =
@@ -188,6 +242,7 @@ export function ShortcutSettings() {
           ? { ...current.settings, dictationKeys: captured.keys }
           : { ...current.settings, recordKeys: captured.keys }
       const saved = await save(next, `Set to ${captured.name}`)
+      setProblem(saved ? null : { target, text: lastError.current })
       if (saved && captured.warning) toast.warning(captured.warning, { duration: 9000 })
     })
     return () => {
@@ -220,6 +275,7 @@ export function ShortcutSettings() {
         return
       }
       setPressed("")
+      setProblem(null)
       setCapturing(target)
     } catch (error) {
       console.error("Failed to start key capture:", error)
@@ -232,6 +288,15 @@ export function ShortcutSettings() {
     setPressed("")
     await cancelKeyCapture().catch(() => undefined)
   }
+
+  const pick = async (target: Target, keys: number[]) => {
+    if (capturing) await stopCapture()
+    const next: InputSettings =
+      target === "dictation" ? { ...settings, dictationKeys: keys } : { ...settings, recordKeys: keys }
+    const saved = await save(next, "Key set")
+    setProblem(saved ? null : { target, text: lastError.current })
+  }
+  const sameKeys = (a: number[], b: number[]) => a.length === b.length && a.every((k) => b.includes(k))
 
   const needsPermission =
     state.platform === "macos" &&
@@ -269,8 +334,7 @@ export function ShortcutSettings() {
           <div>
             <div className="font-medium text-gray-900">Dictation</div>
             <p className="text-sm text-gray-600">
-              Speak and the text is typed wherever your cursor is. It runs on this computer, and nothing you dictate
-              is saved.
+              Speak and the text is typed wherever your cursor is. It runs on this computer and nothing leaves it.
             </p>
           </div>
           <Switch
@@ -288,6 +352,11 @@ export function ShortcutSettings() {
               keyName={state.dictationKeyName}
               capturing={capturing === "dictation"}
               pressed={pressed}
+              silent={silent}
+              problem={problem?.target === "dictation" ? problem.text : ""}
+              presets={state.keyPresets ?? []}
+              currentKeys={settings.dictationKeys}
+              onPick={(keys) => pick("dictation", keys)}
               disabled={busy}
               onChange={() => startCapture("dictation")}
               onCancel={stopCapture}
@@ -363,6 +432,11 @@ export function ShortcutSettings() {
           keyName={state.recordKeyName}
           capturing={capturing === "record"}
           pressed={pressed}
+          silent={silent}
+          problem={problem?.target === "record" ? problem.text : ""}
+          presets={(state.keyPresets ?? []).filter((preset) => !sameKeys(preset.keys, settings.dictationKeys))}
+          currentKeys={settings.recordKeys}
+          onPick={(keys) => pick("record", keys)}
           disabled={busy}
           onChange={() => startCapture("record")}
           onClear={() => save({ ...settings, recordKeys: [] }, "Key cleared")}

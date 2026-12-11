@@ -54,6 +54,10 @@ pub struct Outcome {
 /// After every key is let go, capture waits this long for another key, so a
 /// combination can also be pressed one key after another.
 pub const CAPTURE_SETTLE_MS: u64 = 700;
+/// Capture also ends this long after the last key event of any kind, so a key
+/// whose release is never reported cannot leave it waiting forever. Longer
+/// than the slowest key-repeat delay, so a held combination is not cut short.
+pub const CAPTURE_IDLE_MS: u64 = 1500;
 /// The most keys one binding can hold.
 pub const CAPTURE_MAX_KEYS: usize = 4;
 
@@ -77,6 +81,7 @@ pub struct Matcher {
     /// The capture keys still held.
     capture_keys: BTreeSet<Key>,
     capture_deadline_ms: Option<u64>,
+    capture_last_event_ms: u64,
 }
 
 impl Matcher {
@@ -93,6 +98,7 @@ impl Matcher {
             capture_best: BTreeSet::new(),
             capture_keys: BTreeSet::new(),
             capture_deadline_ms: None,
+            capture_last_event_ms: 0,
         }
     }
 
@@ -210,6 +216,7 @@ impl Matcher {
 
     fn on_capture_key(&mut self, key: Key, pressed: bool, now_ms: u64) -> Outcome {
         let mut out = Outcome::default();
+        self.capture_last_event_ms = now_ms;
         if pressed {
             self.down.insert(key, now_ms);
             self.capture_keys.insert(key);
@@ -234,7 +241,9 @@ impl Matcher {
     /// alone for the hold delay.
     pub fn on_tick(&mut self, now_ms: u64) -> Vec<Action> {
         let mut actions = Vec::new();
-        if self.capturing && self.capture_deadline_ms.map_or(false, |deadline| now_ms >= deadline) {
+        let settled = self.capture_deadline_ms.map_or(false, |deadline| now_ms >= deadline);
+        let idle = !self.capture_best.is_empty() && now_ms >= self.capture_last_event_ms + CAPTURE_IDLE_MS;
+        if self.capturing && (settled || idle) {
             let keys: Vec<Key> = self.capture_best.iter().copied().collect();
             self.cancel_capture();
             actions.push(Action::Captured(keys));
@@ -437,6 +446,59 @@ mod tests {
         assert!(m.on_key(F9, true, 2000).actions.is_empty());
         assert_eq!(m.on_key(C, true, 2010).actions, vec![Action::Start(1)]);
         assert_eq!(m.on_key(F9, false, 2500).actions, vec![Action::Stop(1)]);
+    }
+
+    #[test]
+    fn capture_finishes_even_if_a_release_is_never_reported() {
+        let mut m = matcher(vec![]);
+        m.begin_capture();
+        m.on_key(CTRL, true, 0);
+        m.on_key(WIN, true, 50);
+        // Only one of the two releases ever arrives.
+        m.on_key(CTRL, false, 300);
+        assert!(m.on_tick(300 + CAPTURE_IDLE_MS - 1).is_empty());
+        assert_eq!(m.on_tick(300 + CAPTURE_IDLE_MS), vec![Action::Captured(vec![CTRL, WIN])]);
+        assert!(!m.is_capturing());
+    }
+
+    #[test]
+    fn capture_is_not_cut_short_while_held_keys_repeat() {
+        let mut m = matcher(vec![]);
+        m.begin_capture();
+        m.on_key(CTRL, true, 0);
+        // The held key repeats every 400 ms for three seconds.
+        for at in (400..=3000).step_by(400) {
+            m.on_key(CTRL, true, at);
+            assert!(m.on_tick(at + 399).is_empty(), "ended early at {at}");
+        }
+        m.on_key(SPACE, true, 3100);
+        m.on_key(SPACE, false, 3200);
+        m.on_key(CTRL, false, 3210);
+        assert_eq!(m.on_tick(3210 + CAPTURE_SETTLE_MS), vec![Action::Captured(vec![CTRL, SPACE])]);
+    }
+
+    #[test]
+    fn two_modifiers_work_in_either_order_and_leave_shortcuts_alone() {
+        for (first, second) in [(CTRL, WIN), (WIN, CTRL)] {
+            let mut m = matcher(vec![Binding::new(1, &[CTRL, WIN])]);
+            assert!(m.on_key(first, true, 0).actions.is_empty());
+            let completed = m.on_key(second, true, 10);
+            assert!(completed.engaged && !completed.swallow && completed.actions.is_empty());
+            assert!(m.on_tick(100).is_empty());
+            assert_eq!(m.on_tick(10 + 200), vec![Action::Start(1)]);
+            assert_eq!(m.on_key(first, false, 900).actions, vec![Action::Stop(1)]);
+            assert!(m.on_key(second, false, 910).actions.is_empty());
+        }
+        // Ctrl + Windows + another key is a system shortcut, not dictation.
+        let mut m = matcher(vec![Binding::new(1, &[CTRL, WIN])]);
+        m.on_key(CTRL, true, 0);
+        m.on_key(WIN, true, 10);
+        assert!(m.on_key(C, true, 60).actions.is_empty());
+        assert!(m.on_tick(400).is_empty());
+        m.on_key(C, false, 420);
+        m.on_key(WIN, false, 430);
+        m.on_key(CTRL, false, 440);
+        assert!(m.on_tick(900).is_empty());
     }
 
     #[test]

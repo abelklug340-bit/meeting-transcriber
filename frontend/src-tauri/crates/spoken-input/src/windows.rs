@@ -48,6 +48,27 @@ pub fn is_modifier(key: Key) -> bool {
     matches!(key, VK_SHIFT | VK_CONTROL | VK_MENU | VK_LWIN | VK_RWIN) || (VK_LSHIFT..=VK_RMENU).contains(&key)
 }
 
+/// Position of a modifier in a combination's name: Ctrl, Alt, Shift, Windows.
+pub fn name_order(key: Key) -> u8 {
+    match key {
+        VK_CONTROL | VK_LCONTROL | VK_RCONTROL => 0,
+        VK_MENU | VK_LMENU | VK_RMENU => 1,
+        VK_LWIN | VK_RWIN => 3,
+        _ => 2,
+    }
+}
+
+/// Bindings offered as one-click choices. The first is the default.
+pub fn key_presets() -> Vec<Vec<Key>> {
+    vec![
+        vec![VK_LCONTROL, VK_LWIN],
+        vec![VK_RCONTROL],
+        vec![VK_LCONTROL, 0x20], // Ctrl + Space
+        vec![VK_RMENU],
+        vec![0x78], // F9
+    ]
+}
+
 fn needs_mask(key: Key) -> bool {
     matches!(key, VK_LWIN | VK_RWIN | VK_MENU | VK_LMENU | VK_RMENU)
 }
