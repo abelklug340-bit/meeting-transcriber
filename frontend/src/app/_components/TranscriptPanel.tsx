@@ -66,9 +66,7 @@ export function TranscriptPanel({
                     title="Copy Transcript"
                   >
                     <Copy />
-                    <span className='hidden md:inline'>
-                      Copy
-                    </span>
+                    <span>Copy transcript</span>
                   </Button>
                 )}
                 {transcriptModelConfig.provider === "localWhisper" &&

@@ -37,6 +37,19 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   Windows `%APPDATA%`). In-app notes are written by the summary model chosen in
   Settings.
 
+- **Notes write themselves.** After a recording stops, notes are generated with
+  the default template, as long as a notes model is set in Settings.
+- **Team folder.** In Settings, General, choose a shared folder (for example one
+  synced by Google Drive) and enter your name. Each call is copied to
+  `<Team folder>/<Your name>/` as a Markdown file with the notes and transcript,
+  and gets one row in your own `call-log.csv` there. Every agent has their own
+  log so synced laptops never write to the same file.
+- **Library.** A screen listing every call with date, length, notes status and a
+  preview, with search across everything said, filters, export and delete.
+  Hovering a call in the sidebar shows the same preview.
+- **Copy buttons.** "Copy transcript", "Copy notes" and, when the notes have a
+  follow-up message, "Copy follow-up".
+
 Known limits:
 
 - "Them" is everyone on the other side as one speaker. Telling remote people
@@ -54,6 +67,12 @@ updated (a version tag such as `v0.5.1` also works). To build what is on `main`:
 
 ```bash
 git push origin main:release
+```
+
+To build a Windows-only test installer (cheaper, no Mac minutes):
+
+```bash
+git push origin main:test-windows
 ```
 
 The Mac (`.dmg`, Apple Silicon) and Windows (`.msi`, `.exe`) installers appear

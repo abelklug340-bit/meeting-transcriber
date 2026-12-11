@@ -162,7 +162,8 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
   const [isAutoSummary, setisAutoSummary] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('isAutoSummary');
-      return saved !== null ? saved === 'true' : false
+      // On unless the user has switched it off: notes write themselves after a call.
+      return saved !== null ? saved === 'true' : true
     }
     return false;
   });

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { ChevronDown, ChevronRight, File, Settings, ChevronLeftCircle, ChevronRightCircle, Calendar, StickyNote, Home, Trash2, Mic, Square, Plus, Search, Pencil, NotebookPen, SearchIcon, X, Upload } from 'lucide-react';
+import { ChevronDown, ChevronRight, File, Settings, ChevronLeftCircle, ChevronRightCircle, Calendar, StickyNote, Home, Trash2, Mic, Square, Plus, Search, Pencil, NotebookPen, SearchIcon, X, Upload, LibraryBig } from 'lucide-react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useSidebar } from './SidebarProvider';
 import type { CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
@@ -27,6 +27,8 @@ import { VisuallyHidden } from "@/components/ui/visually-hidden"
 
 import { MessageToast } from '../MessageToast';
 import Logo from '../Logo';
+import { MeetingPreview, PREVIEW_TOOLTIP_CLASS } from '../MeetingPreview';
+import { useMeetingLibrary } from '@/hooks/useMeetingLibrary';
 import { ComplianceNotification } from '../ComplianceNotification';
 import { Input } from '../ui/input';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '../ui/input-group';
@@ -445,12 +447,20 @@ const Sidebar: React.FC = () => {
     };
   }, []);
 
+  // Previews shown when hovering a call in the list.
+  const { entries: libraryEntries } = useMeetingLibrary(`${meetings.length}:${pathname}`);
+  const previewById = useMemo(
+    () => new Map(libraryEntries.map(entry => [entry.id, entry])),
+    [libraryEntries],
+  );
+
   const renderCollapsedIcons = () => {
     if (!isCollapsed) return null;
 
     const isHomePage = pathname === '/';
     const isMeetingPage = pathname?.includes('/meeting-details');
     const isSettingsPage = pathname === '/settings';
+    const isLibraryPage = pathname === '/library';
 
     return (
       <TooltipProvider>
@@ -528,7 +538,23 @@ const Sidebar: React.FC = () => {
           <Tooltip>
             <TooltipTrigger asChild>
               <button
-                onClick={() => pathname === '/feedback' ? router.replace('/settings') : router.push('/settings')}
+                onClick={() => router.push('/library')}
+                aria-label="Library"
+                className={`p-2 rounded-lg transition-colors duration-150 ${isLibraryPage ? 'bg-gray-100' : 'hover:bg-gray-100'
+                  }`}
+              >
+                <LibraryBig className="w-5 h-5 text-gray-600" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right">
+              <p>Library</p>
+            </TooltipContent>
+          </Tooltip>
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                onClick={() => router.push('/settings')}
                 className={`p-2 rounded-lg transition-colors duration-150 ${isSettingsPage ? 'bg-gray-100' : 'hover:bg-gray-100'
                   }`}
               >
@@ -562,8 +588,9 @@ const Sidebar: React.FC = () => {
 
     if (isCollapsed) return null;
 
-    return (
-      <div key={item.id}>
+    const preview = isMeetingItem ? previewById.get(item.id) : undefined;
+
+    const row = (
         <div
           className={`flex items-center transition-all duration-150 group ${item.type === 'folder' && depth === 0
             ? 'p-3 text-lg font-semibold h-10 mx-3 mt-3 rounded-lg'
@@ -650,6 +677,18 @@ const Sidebar: React.FC = () => {
             </div>
           )}
         </div>
+    );
+
+    return (
+      <div key={item.id}>
+        {preview ? (
+          <Tooltip>
+            <TooltipTrigger asChild>{row}</TooltipTrigger>
+            <TooltipContent side="right" align="start" sideOffset={12} className={PREVIEW_TOOLTIP_CLASS}>
+              <MeetingPreview entry={preview} />
+            </TooltipContent>
+          </Tooltip>
+        ) : row}
         {item.type === 'folder' && isExpanded && item.children && (
           <div className="ml-1">
             {item.children.map(child => renderItem(child, depth + 1))}
@@ -730,6 +769,15 @@ const Sidebar: React.FC = () => {
                 <span>Home</span>
               </div>
             )}
+            {!isCollapsed && (
+              <div
+                onClick={() => router.push('/library')}
+                className={`p-3 text-lg font-semibold items-center hover:bg-gray-100 h-10 flex mx-3 mt-1 rounded-lg cursor-pointer ${pathname === '/library' ? 'bg-gray-100' : ''}`}
+              >
+                <LibraryBig className="w-4 h-4 mr-2" />
+                <span>Library</span>
+              </div>
+            )}
           </div>
 
           {/* Content area */}
@@ -761,7 +809,9 @@ const Sidebar: React.FC = () => {
                   .filter(item => item.type === 'folder' && expandedFolders.has(item.id) && item.children)
                   .map(item => (
                     <div key={`${item.id}-children`} className="mx-3">
-                      {item.children!.map(child => renderItem(child, 1))}
+                      <TooltipProvider delayDuration={450}>
+                        {item.children!.map(child => renderItem(child, 1))}
+                      </TooltipProvider>
                     </div>
                   ))}
               </div>
@@ -802,7 +852,7 @@ const Sidebar: React.FC = () => {
             )}
 
             <button
-              onClick={() => pathname === '/feedback' ? router.replace('/settings') : router.push('/settings')}
+              onClick={() => router.push('/settings')}
               className="w-full flex items-center justify-center px-3 py-1.5 mt-1 mb-1 text-sm font-medium text-gray-700 bg-gray-200 hover:bg-gray-300 rounded-lg transition-colors shadow-sm"
             >
               <Settings className="w-4 h-4 mr-2" />

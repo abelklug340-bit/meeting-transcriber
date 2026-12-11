@@ -6,6 +6,8 @@ on:
   push:
     branches:
       - release
+      # Windows only, for trying changes without spending Mac minutes
+      - test-windows
     tags:
       - 'v*'
   workflow_dispatch:

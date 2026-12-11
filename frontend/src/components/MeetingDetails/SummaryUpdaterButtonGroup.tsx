@@ -2,7 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
-import { Copy, Save, Loader2 } from 'lucide-react';
+import { Copy, MessageSquareText, Save, Loader2 } from 'lucide-react';
 import Analytics from '@/lib/analytics';
 
 interface SummaryUpdaterButtonGroupProps {
@@ -10,6 +10,8 @@ interface SummaryUpdaterButtonGroupProps {
   isDirty: boolean;
   onSave: () => Promise<void>;
   onCopy: () => Promise<void>;
+  /** Shown only when the notes contain a follow-up message. */
+  onCopyFollowUp?: () => Promise<void>;
 }
 
 export function SummaryUpdaterButtonGroup({
@@ -17,6 +19,7 @@ export function SummaryUpdaterButtonGroup({
   isDirty,
   onSave,
   onCopy,
+  onCopyFollowUp,
 }: SummaryUpdaterButtonGroupProps) {
   return (
     <ButtonGroup>
@@ -49,7 +52,7 @@ export function SummaryUpdaterButtonGroup({
       <Button
         variant="outline"
         size="sm"
-        title="Copy Summary"
+        title="Copy notes"
         onClick={() => {
           Analytics.trackButtonClick('copy_summary', 'meeting_details');
           onCopy();
@@ -57,8 +60,23 @@ export function SummaryUpdaterButtonGroup({
         className="cursor-pointer"
       >
         <Copy />
-        <span className="hidden @[40rem]:inline">Copy</span>
+        <span>Copy notes</span>
       </Button>
+
+      {onCopyFollowUp && (
+        <Button
+          variant="outline"
+          size="sm"
+          title="Copy the follow-up message"
+          onClick={() => {
+            onCopyFollowUp();
+          }}
+          className="cursor-pointer"
+        >
+          <MessageSquareText />
+          <span>Copy follow-up</span>
+        </Button>
+      )}
 
     </ButtonGroup>
   );

@@ -43,6 +43,7 @@ pub mod config;
 pub mod console_utils;
 pub mod database;
 pub mod doodle;
+pub mod export;
 pub mod notifications;
 pub mod ollama;
 pub mod onboarding;
@@ -834,6 +835,9 @@ pub fn run() {
             anthropic::anthropic::get_anthropic_models,
             groq::groq::get_groq_models,
             api::api_get_meetings,
+            export::export_meeting,
+            export::api_get_meeting_library,
+            export::select_team_folder,
             api::api_search_transcripts,
             api::api_get_profile,
             api::api_save_profile,

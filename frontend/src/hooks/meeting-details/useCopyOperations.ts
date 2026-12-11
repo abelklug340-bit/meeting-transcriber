@@ -1,4 +1,5 @@
 import { speakerPrefix } from '@/lib/speakerLabel';
+import { extractSection, FOLLOW_UP_HEADING } from '@/lib/notesSections';
 import { useCallback, RefObject } from 'react';
 import { MeetingSummary, Transcript } from '@/types';
 import { BlockNoteSummaryViewRef } from '@/components/AISummary/BlockNoteSummaryView';
@@ -195,7 +196,36 @@ export function useCopyOperations({
     }
   }, [aiSummary, meetingTitle, meeting, blockNoteSummaryRef]);
 
+  // The Follow-up message section of the notes, if the template produced one.
+  const followUpFromSaved = aiSummary && typeof aiSummary.markdown === 'string'
+    ? extractSection(aiSummary.markdown, FOLLOW_UP_HEADING)
+    : null;
+
+  const handleCopyFollowUp = useCallback(async () => {
+    try {
+      let markdown = '';
+      if (blockNoteSummaryRef.current?.getMarkdown) {
+        markdown = await blockNoteSummaryRef.current.getMarkdown();
+      }
+      if (!markdown && aiSummary && typeof aiSummary.markdown === 'string') {
+        markdown = aiSummary.markdown;
+      }
+      const followUp = extractSection(markdown, FOLLOW_UP_HEADING) ?? followUpFromSaved;
+      if (!followUp) {
+        toast.error('These notes have no follow-up message');
+        return;
+      }
+      await navigator.clipboard.writeText(followUp);
+      toast.success('Follow-up message copied');
+    } catch (error) {
+      console.error('Failed to copy follow-up message:', error);
+      toast.error('Failed to copy follow-up message');
+    }
+  }, [aiSummary, blockNoteSummaryRef, followUpFromSaved]);
+
   return {
+    handleCopyFollowUp,
+    hasFollowUp: !!followUpFromSaved,
     handleCopyTranscript,
     handleCopySummary,
   };

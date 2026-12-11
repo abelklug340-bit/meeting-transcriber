@@ -10,6 +10,7 @@ import { LoaderIcon } from "lucide-react";
 import { useConfig } from "@/contexts/ConfigContext";
 import { usePaginatedTranscripts } from "@/hooks/usePaginatedTranscripts";
 import { parseSummaryContent } from "@/lib/summary-content";
+import { toast } from "sonner";
 
 interface MeetingDetailsResponse {
   id: string;
@@ -110,6 +111,10 @@ function MeetingDetailsContent() {
         setShouldAutoGenerate(true);
       } else {
         console.log('⚠️ No model configured and gemma3:1b not found');
+        toast.info('Notes were not written for this call', {
+          description: 'No notes model is set up yet. Pick one in Settings, under Summary, then press Generate Summary.',
+          duration: 10000,
+        });
       }
     } catch (error) {
       console.error('❌ Failed to setup auto-generation:', error);

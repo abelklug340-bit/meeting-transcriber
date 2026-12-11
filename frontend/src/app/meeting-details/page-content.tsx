@@ -1,11 +1,10 @@
 "use client";
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { MeetingSummary, SummaryProcessResponse } from '@/types';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import Analytics from '@/lib/analytics';
 import { invoke } from '@tauri-apps/api/core';
-import { toast } from 'sonner';
 import { TranscriptPanel } from '@/components/MeetingDetails/TranscriptPanel';
 import { SummaryPanel } from '@/components/MeetingDetails/SummaryPanel';
 import { MeetingDetailsSplitView, type MeetingDetailsTab } from '@/components/MeetingDetails/MeetingDetailsSplitView';
@@ -18,6 +17,8 @@ import { useTemplates } from '@/hooks/meeting-details/useTemplates';
 import { useCopyOperations } from '@/hooks/meeting-details/useCopyOperations';
 import { useMeetingOperations } from '@/hooks/meeting-details/useMeetingOperations';
 import { useConfig } from '@/contexts/ConfigContext';
+import { exportMeetingToTeamFolder } from '@/lib/teamFolder';
+import { toast } from 'sonner';
 
 export default function PageContent({
   meeting,
@@ -146,6 +147,55 @@ export default function PageContent({
     Analytics.trackPageView('meeting_details');
   }, []);
 
+  // --- Team folder export -------------------------------------------------
+  // Copies this call's notes and transcript to the shared folder. It does
+  // nothing when no team folder is set. Background runs stay quiet unless the
+  // folder can't be written, and that is reported once per call.
+  const exportErrorShownForRef = useRef<string | null>(null);
+  const exportToTeamFolder = useCallback(async (mode: 'background' | 'announce' | 'manual') => {
+    try {
+      const result = await exportMeetingToTeamFolder(meeting.id);
+      if (!result) {
+        if (mode === 'manual') {
+          toast.error('No team folder is set', { description: 'Choose one in Settings, under General.' });
+        }
+        return;
+      }
+      if (mode !== 'background') {
+        toast.success('Saved to the team folder', { description: result.notes_file });
+      }
+    } catch (error) {
+      console.error('Team folder export failed:', error);
+      if (mode === 'manual' || exportErrorShownForRef.current !== meeting.id) {
+        exportErrorShownForRef.current = meeting.id;
+        toast.error('Could not save to the team folder', { description: String(error) });
+      }
+    }
+  }, [meeting.id]);
+
+  // Keep the shared copy current whenever a call with a transcript is opened.
+  const hasTranscript = meetingData.transcripts.length > 0;
+  useEffect(() => {
+    if (hasTranscript) {
+      void exportToTeamFolder('background');
+    }
+  }, [meeting.id, hasTranscript, exportToTeamFolder]);
+
+  // When notes finish writing, export again so the shared copy includes them.
+  const previousSummaryStatusRef = useRef(summaryGeneration.summaryStatus);
+  useEffect(() => {
+    const previous = previousSummaryStatusRef.current;
+    previousSummaryStatusRef.current = summaryGeneration.summaryStatus;
+    if (summaryGeneration.summaryStatus === 'completed' && previous !== 'completed') {
+      void exportToTeamFolder('announce');
+    }
+  }, [summaryGeneration.summaryStatus, exportToTeamFolder]);
+
+  const saveAllAndExport = useCallback(async () => {
+    await meetingData.saveAllChanges();
+    await exportToTeamFolder('background');
+  }, [meetingData.saveAllChanges, exportToTeamFolder]);
+
   useEffect(() => {
     if (
       (meetingData.aiSummary || summaryGeneration.summaryStatus === 'completed')
@@ -205,6 +255,7 @@ export default function PageContent({
               customPrompt={customPrompt}
               onPromptChange={setCustomPrompt}
               onCopyTranscript={copyOperations.handleCopyTranscript}
+              onExport={() => void exportToTeamFolder('manual')}
               onOpenMeetingFolder={meetingOperations.handleOpenMeetingFolder}
               isRecording={isRecording}
               disableAutoScroll={true}
@@ -227,8 +278,9 @@ export default function PageContent({
               summaryRef={meetingData.blockNoteSummaryRef}
               isSaving={meetingData.isSaving}
               isSummaryDirty={meetingData.isSummaryDirty}
-              onSaveAll={meetingData.saveAllChanges}
+              onSaveAll={saveAllAndExport}
               onCopySummary={copyOperations.handleCopySummary}
+              onCopyFollowUp={copyOperations.hasFollowUp ? copyOperations.handleCopyFollowUp : undefined}
               aiSummary={meetingData.aiSummary}
               summaryStatus={summaryGeneration.summaryStatus}
               transcripts={meetingData.transcripts}
