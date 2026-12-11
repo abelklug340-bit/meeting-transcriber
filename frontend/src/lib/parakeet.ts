@@ -68,7 +68,7 @@ export const MODEL_DISPLAY_CONFIG: Record<string, ModelDisplayInfo> = {
   'parakeet-tdt-0.6b-v3-fp32': {
     friendlyName: 'Precise',
     icon: '🎯',
-    tagline: '20x real-time • Higher accuracy',
+    tagline: 'Full size • May hear words more accurately • Slower, 2.4 GB',
     tier: 'precise'
   }
 };

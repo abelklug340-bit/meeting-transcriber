@@ -117,6 +117,16 @@ const PARAKEET_V2_ARTIFACTS: &[ArtifactSpec] = &[
     ArtifactSpec { filename: "vocab.txt", exact_bytes: 9_384 },
 ];
 
+/// The same v3 model without compression: larger and slower, a little more accurate.
+/// The encoder's weights are in a separate `.data` file that must sit beside it.
+const PARAKEET_V3_FULL_ARTIFACTS: &[ArtifactSpec] = &[
+    ArtifactSpec { filename: "encoder-model.onnx", exact_bytes: 41_770_866 },
+    ArtifactSpec { filename: "encoder-model.onnx.data", exact_bytes: 2_435_420_160 },
+    ArtifactSpec { filename: "decoder_joint-model.onnx", exact_bytes: 72_520_893 },
+    ArtifactSpec { filename: "nemo128.onnx", exact_bytes: 139_764 },
+    ArtifactSpec { filename: "vocab.txt", exact_bytes: 93_939 },
+];
+
 const PARAKEET_MODEL_SPECS: &[ModelSpec] = &[
     ModelSpec {
         name: "parakeet-tdt-0.6b-v3-int8",
@@ -126,6 +136,15 @@ const PARAKEET_MODEL_SPECS: &[ModelSpec] = &[
         description: "Real time on M4 Max, latest version with int8 quantization",
         source_base_url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce",
         artifacts: PARAKEET_V3_ARTIFACTS,
+    },
+    ModelSpec {
+        name: "parakeet-tdt-0.6b-v3-fp32",
+        size_mb: 2432,
+        quantization: QuantizationType::FP32,
+        speed: "Slower (v3, full size)",
+        description: "Full-size v3 model: higher accuracy, 2.4 GB download, needs about 16 GB of memory",
+        source_base_url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce",
+        artifacts: PARAKEET_V3_FULL_ARTIFACTS,
     },
     ModelSpec {
         name: "parakeet-tdt-0.6b-v2-int8",
