@@ -167,6 +167,37 @@ fn push_capitalised(out: &mut String, text: &str) {
     }
 }
 
+/// "So" and "Well" opening a sentence, and "Now" before a pronoun or "the",
+/// are how people start talking, not something they mean to write. Short
+/// sentences ("So do I.", "Now is fine.") are left alone.
+fn is_spoken_opener(text: &str, spans: &[(usize, usize)], lower: &[String], k: usize) -> bool {
+    let word = lower[k].as_str();
+    if !matches!(word, "so" | "well" | "now") {
+        return false;
+    }
+    // Words left in this sentence after the opener.
+    let mut rest = 0;
+    for j in k..spans.len() {
+        let gap_end = spans.get(j + 1).map_or(text.len(), |span| span.0);
+        if j > k {
+            rest += 1;
+        }
+        if text[spans[j].1..gap_end].chars().any(is_sentence_end) {
+            break;
+        }
+    }
+    if rest < 4 {
+        return false;
+    }
+    let next = lower[k + 1].as_str();
+    match word {
+        "now" => matches!(next, "the" | "i" | "we" | "they" | "he" | "she" | "it" | "so"),
+        // "So that", "so far", "so much", "well done" carry meaning.
+        "so" => !matches!(next, "that" | "far" | "much" | "many" | "long" | "what" | "be" | "do" | "did" | "is" | "are" | "was"),
+        _ => !matches!(next, "done" | "said" | "known" | "being" | "over" | "below" | "above" | "under" | "worth" | "before" | "after"),
+    }
+}
+
 /// Tidies dictated speech: drops "um" and "uh", collapses stuttered words
 /// ("the the"), and applies "scratch that". Never rewords anything else.
 pub fn tidy(text: &str) -> String {
@@ -182,7 +213,12 @@ pub fn tidy(text: &str) -> String {
         let (start, end) = spans[k];
         let next_start = spans.get(k + 1).map_or(text.len(), |span| span.0);
         let gap_is_soft = text[end..next_start].chars().all(|c| c.is_whitespace() || c == ',');
-        let is_filler = FILLERS.contains(&lower[k].as_str());
+        let before_word = text[..start].trim_end_matches(|c: char| c.is_whitespace() || c == ',');
+        let starts_sentence = before_word.is_empty()
+            || before_word.chars().last().map_or(false, is_sentence_end)
+            || previous_removed_at_start;
+        let is_filler = FILLERS.contains(&lower[k].as_str())
+            || (starts_sentence && is_spoken_opener(&text, &spans, &lower, k));
         let is_stutter = k + 1 < spans.len()
             && lower[k] == lower[k + 1]
             && gap_is_soft
@@ -228,6 +264,25 @@ pub fn tidy(text: &str) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn spoken_openers_are_dropped_from_longer_sentences_only() {
+        assert_eq!(
+            tidy("So a couple of days ago I went to the office. Now the only odd thing was the door. Well, I think it went fine today."),
+            "A couple of days ago I went to the office. The only odd thing was the door. I think it went fine today."
+        );
+        for kept in [
+            "So do I.",
+            "Now is fine.",
+            "So far the plan has worked every time.",
+            "Now that we have the quote we can send it.",
+            "Well done on closing that account this week.",
+            "I said so, and now we wait for the client.",
+            "So that they can compare both of the plans, send two quotes.",
+        ] {
+            assert_eq!(tidy(kept), kept);
+        }
+    }
+
     fn vocab(lines: &[&str]) -> Vec<VocabEntry> {
         parse_vocabulary(lines)
     }
@@ -263,7 +318,7 @@ mod tests {
 
     #[test]
     fn tidy_drops_fillers() {
-        assert_eq!(tidy("So, um, I think we should, uh, send it Friday."), "So, I think we should, send it Friday.");
+        assert_eq!(tidy("So, um, I think we should, uh, send it Friday."), "I think we should, send it Friday.");
         assert_eq!(tidy("Um, hello there."), "Hello there.");
         assert_eq!(tidy("Uh um okay. Um, the price is fine."), "Okay. The price is fine.");
         assert_eq!(tidy("I think so, um."), "I think so.");

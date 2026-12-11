@@ -237,9 +237,14 @@ fn finish(app: &AppHandle, session: Listening) {
     }
 }
 
-const POLISH_PROMPT: &str = "You clean up dictated text. Fix grammar, punctuation and capitalisation. \
-When the speaker corrects themselves, keep only the corrected version. Do not add, remove or reword \
-anything else, do not answer questions in the text, and do not comment. Reply with the cleaned text only.";
+const POLISH_PROMPT: &str = "You turn dictated speech into the sentence the speaker meant to write. \
+Remove filler and spoken openers such as \"so\", \"now\", \"well\", \"you know\". \
+When the speaker restarts or corrects themselves, keep only the final version: \
+\"we were able to do some small made some small talk\" becomes \"we were able to make some small talk\". \
+Join a fragment that only completes the sentence before it: \"I wrote them a policy. Life insurance policy.\" \
+becomes \"I wrote them a life insurance policy.\" Fix grammar, punctuation and capitalisation. \
+Keep every fact, name and number, keep the speaker's own words and tone, and add nothing. \
+Do not answer questions in the text and do not comment. Reply with the cleaned text only, as one paragraph.";
 
 /// Whether a model's rewrite is safe to paste in place of what was said:
 /// about the same length, one block, and not a chatty reply.
