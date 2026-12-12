@@ -164,10 +164,7 @@ The installers are **unsigned**, because signing certificates cost money
   `xattr -cr /Applications/SpOken.app` once in Terminal, then open it.
 - Windows: on the SmartScreen warning choose "More info", then "Run anyway".
 
-Build minutes: this is a private repository, so builds use the account's
-GitHub Actions allowance, and Mac minutes count ten times. A full Mac plus
-Windows build can use several hundred of the 2,000 free monthly minutes.
-Public repositories build for free.
+Builds: this is a public repository, so GitHub Actions builds are free.
 
 ## Use it today: stock Meetily plus the companion
 
