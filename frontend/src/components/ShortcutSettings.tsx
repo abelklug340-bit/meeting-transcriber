@@ -176,6 +176,14 @@ function VocabularyEditor({
   )
 }
 
+/** What each writing style does, with the same sentence as an example. */
+const STYLE_HELP: Record<string, string> = {
+  standard: "Written as recognised: \"Yeah, I'm gonna send it today.\"",
+  professional: "Spoken shortenings written out, full punctuation: \"Yes, I'm going to send it today.\"",
+  casual: "Like a chat message, no full stop at the end: \"Yeah, I'm gonna send it today\"",
+  "very-casual": "Lower case and no full stop at the end: \"yeah, I'm gonna send it today\"",
+}
+
 export function ShortcutSettings({ section }: { section: "dictation" | "calls" }) {
   const [state, setState] = useState<InputState | null>(null)
   const [capturing, setCapturing] = useState<Target | null>(null)
@@ -491,6 +499,33 @@ export function ShortcutSettings({ section }: { section: "dictation" | "calls" }
             disabled={busy}
             onCheckedChange={(checked) => save({ ...settings, dictationTidy: checked })}
           />
+        </SettingRow>
+        <SettingRow
+          label="Fuller punctuation"
+          help={'Adds a comma after openers like "Yes" and "However" and after a greeting, and a question mark on questions.'}
+        >
+          <Switch
+            checked={settings.dictationPunctuation}
+            disabled={busy}
+            onCheckedChange={(checked) => save({ ...settings, dictationPunctuation: checked })}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Writing style"
+          help={STYLE_HELP[settings.dictationStyle] ?? STYLE_HELP.standard}
+        >
+          <select
+            aria-label="Writing style"
+            value={settings.dictationStyle}
+            disabled={busy}
+            onChange={(event) => save({ ...settings, dictationStyle: event.target.value as typeof settings.dictationStyle })}
+            className={quietSelect}
+          >
+            <option value="standard">Standard</option>
+            <option value="professional">Professional</option>
+            <option value="casual">Casual</option>
+            <option value="very-casual">Very casual</option>
+          </select>
         </SettingRow>
         <VocabularyEditor
           lines={settings.vocabulary}

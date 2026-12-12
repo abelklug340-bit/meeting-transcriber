@@ -29,6 +29,10 @@ pub struct InputSettings {
     pub dictation_tidy: bool,
     /// Also let the local notes model fix grammar and self-corrections. Slower.
     pub dictation_polish: bool,
+    /// Add commas after openers and greetings, and question marks on questions.
+    pub dictation_punctuation: bool,
+    /// How dictated text is written: one of `spoken_input::text::STYLES`.
+    pub dictation_style: String,
     /// Keep the last few dictations on this computer so they can be copied again.
     pub dictation_history: bool,
     /// The user's words: `heard => correct`, or a term to always spell this way.
@@ -71,6 +75,8 @@ impl Default for InputSettings {
             dictation_mode: "hold".into(),
             dictation_tidy: true,
             dictation_polish: false,
+            dictation_punctuation: true,
+            dictation_style: "standard".into(),
             dictation_history: true,
             vocabulary: Vec::new(),
             record_keys: Vec::new(),
@@ -331,6 +337,9 @@ pub fn input_set_settings(app: AppHandle, settings: InputSettings) -> Result<Inp
     }
     if !spoken_input::sound::CHIME_STYLES.iter().any(|(id, _)| *id == next.chime_style) {
         next.chime_style = spoken_input::sound::DEFAULT_CHIME_STYLE;
+    }
+    if !spoken_input::text::STYLES.contains(&next.dictation_style.as_str()) {
+        next.dictation_style = "standard".into();
     }
     if !overlay::POSITIONS.contains(&next.overlay_position.as_str()) {
         next.overlay_position = overlay::DEFAULT_POSITION.into();

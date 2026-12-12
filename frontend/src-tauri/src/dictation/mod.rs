@@ -347,6 +347,13 @@ fn finish(app: &AppHandle, session: Listening) {
         }
         timing.rewrite_ms = rewrite_started.elapsed().as_millis() as u32;
     }
+    if settings.dictation_punctuation {
+        text = spoken_input::text::add_punctuation(&text);
+    }
+    if settings.dictation_style != "standard" {
+        // Fixed rules, then the user's words again so their capitals survive.
+        text = crate::hotkeys::apply_vocabulary(&spoken_input::text::apply_style(&text, &settings.dictation_style));
+    }
     if text.is_empty() {
         overlay::hide(app);
         return;

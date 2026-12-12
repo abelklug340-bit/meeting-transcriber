@@ -260,6 +260,193 @@ pub fn tidy(text: &str) -> String {
     result
 }
 
+/// The writing styles dictation can use. "standard" leaves the text alone.
+pub const STYLES: [&str; 4] = ["standard", "professional", "casual", "very-casual"];
+
+/// Spoken shortenings and what they are written as in professional text.
+const SPOKEN_SHORT: [(&str, &str); 13] = [
+    ("gonna", "going to"),
+    ("wanna", "want to"),
+    ("gotta", "got to"),
+    ("kinda", "kind of"),
+    ("sorta", "sort of"),
+    ("lemme", "let me"),
+    ("gimme", "give me"),
+    ("dunno", "do not know"),
+    ("yeah", "yes"),
+    ("yep", "yes"),
+    ("yup", "yes"),
+    ("nope", "no"),
+    ("cuz", "because"),
+];
+
+/// Where each sentence starts: the first letter of the text and of whatever
+/// follows a full stop, question mark or exclamation mark.
+fn sentence_starts(text: &str) -> Vec<usize> {
+    let mut starts = Vec::new();
+    let mut at_start = true;
+    for (index, ch) in text.char_indices() {
+        if ch.is_alphanumeric() {
+            if at_start {
+                starts.push(index);
+            }
+            at_start = false;
+        } else if is_sentence_end(ch) {
+            at_start = true;
+        }
+    }
+    starts
+}
+
+/// Shapes dictated text to a writing style with fixed rules, so it can never
+/// invent anything:
+/// - "professional" writes out spoken shortenings ("gonna" becomes "going
+///   to"), starts every sentence with a capital and ends with punctuation;
+/// - "casual" drops the full stop at the very end, as in a chat message;
+/// - "very-casual" also starts sentences in lower case (never "I").
+/// Any other style returns the text unchanged.
+pub fn apply_style(text: &str, style: &str) -> String {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    match style {
+        "professional" => {
+            let mut out = String::with_capacity(trimmed.len() + 8);
+            let mut last = 0;
+            for (start, end) in word_spans(trimmed) {
+                let word = &trimmed[start..end];
+                let lower = word.to_lowercase();
+                if let Some((_, written)) = SPOKEN_SHORT.iter().find(|(spoken, _)| *spoken == lower) {
+                    out.push_str(&trimmed[last..start]);
+                    if word.chars().next().is_some_and(char::is_uppercase) {
+                        push_capitalised(&mut out, written);
+                    } else {
+                        out.push_str(written);
+                    }
+                    last = end;
+                }
+            }
+            out.push_str(&trimmed[last..]);
+            let starts = sentence_starts(&out);
+            let mut styled = String::with_capacity(out.len() + 1);
+            let mut last = 0;
+            for start in starts {
+                styled.push_str(&out[last..start]);
+                let first = out[start..].chars().next().unwrap_or(' ');
+                styled.extend(first.to_uppercase());
+                last = start + first.len_utf8();
+            }
+            styled.push_str(&out[last..]);
+            if styled.chars().last().is_some_and(char::is_alphanumeric) {
+                styled.push('.');
+            }
+            styled
+        }
+        "casual" | "very-casual" => {
+            let mut out = trimmed.to_string();
+            if style == "very-casual" {
+                let spans = word_spans(trimmed);
+                let mut lowered = String::with_capacity(trimmed.len());
+                let mut last = 0;
+                for start in sentence_starts(trimmed) {
+                    let word = spans.iter().find(|(s, _)| *s == start).map_or("", |&(s, e)| &trimmed[s..e]);
+                    // "I", and words written all in capitals, keep theirs.
+                    let keeps_capital = word == "I" || (word.chars().count() > 1 && word.chars().all(|ch| !ch.is_lowercase()));
+                    lowered.push_str(&trimmed[last..start]);
+                    let first = trimmed[start..].chars().next().unwrap_or(' ');
+                    if keeps_capital {
+                        lowered.push(first);
+                    } else {
+                        lowered.extend(first.to_lowercase());
+                    }
+                    last = start + first.len_utf8();
+                }
+                lowered.push_str(&trimmed[last..]);
+                out = lowered;
+            }
+            if out.ends_with('.') && !out.ends_with("..") {
+                out.pop();
+            }
+            out
+        }
+        _ => trimmed.to_string(),
+    }
+}
+
+/// Words that open a sentence and are followed by a comma when written.
+const COMMA_OPENERS: [&str; 16] = [
+    "yes", "yeah", "okay", "ok", "however", "also", "anyway", "actually", "honestly", "basically",
+    "unfortunately", "fortunately", "finally", "meanwhile", "otherwise", "therefore",
+];
+const GREETINGS: [&str; 3] = ["hi", "hello", "hey"];
+const ASK_VERBS: [&str; 15] = [
+    "do", "does", "did", "can", "could", "would", "will", "should", "is", "are", "am", "was", "were", "have", "has",
+];
+const ASK_SUBJECTS: [&str; 10] = ["you", "we", "they", "i", "he", "she", "it", "there", "this", "that"];
+const ASK_WORDS: [&str; 6] = ["who", "what", "when", "where", "why", "how"];
+
+/// Adds the punctuation speech recognition tends to leave out, with fixed
+/// rules: a comma after a sentence opener ("Yes, we can") or a greeting and
+/// name ("Hi Dana, thanks"), and a question mark on a sentence that starts
+/// like a question ("Can you send it?"). It only ever adds or swaps
+/// punctuation; the words are untouched.
+pub fn add_punctuation(text: &str) -> String {
+    let spans = word_spans(text);
+    let lower = lower_words(text);
+    let starts = sentence_starts(text);
+    // (where, what to put there, how many bytes it replaces)
+    let mut edits: Vec<(usize, &str, usize)> = Vec::new();
+    for (n, &start) in starts.iter().enumerate() {
+        let Some(k) = spans.iter().position(|&(s, _)| s == start) else { continue };
+        let end = starts.get(n + 1).copied().unwrap_or(text.len());
+        let sentence = &text[start..end];
+        let count = spans[k..].iter().take_while(|&&(s, _)| s < end).count();
+        // True when word `i` is followed by nothing but a space before the next word.
+        let plain_gap = |i: usize| i + 1 < k + count && text[spans[i].1..spans[i + 1].0].chars().all(char::is_whitespace);
+
+        if count >= 3 && plain_gap(k) {
+            if COMMA_OPENERS.contains(&lower[k].as_str()) {
+                edits.push((spans[k].1, ",", 0));
+            } else if GREETINGS.contains(&lower[k].as_str())
+                && count >= 4
+                && plain_gap(k + 1)
+                && text[spans[k + 1].0..].chars().next().is_some_and(char::is_uppercase)
+            {
+                edits.push((spans[k + 1].1, ",", 0));
+            }
+        }
+
+        // A sentence with a comma is more likely "Should you need it, call me".
+        if count >= 2 && !sentence.contains(',') {
+            let (first, second) = (lower[k].as_str(), lower[k + 1].as_str());
+            // "Do it now" and "Have that signed" are orders, not questions.
+            let order = matches!(first, "do" | "have") && matches!(second, "it" | "this" | "that" | "there");
+            let asks = (ASK_VERBS.contains(&first) && ASK_SUBJECTS.contains(&second) && !order)
+                || (ASK_WORDS.contains(&first) && ASK_VERBS.contains(&second));
+            if asks {
+                let body = sentence.trim_end();
+                let tail = start + body.len();
+                if body.ends_with('.') && !body.ends_with("..") {
+                    edits.push((tail - 1, "?", 1));
+                } else if body.chars().last().is_some_and(char::is_alphanumeric) {
+                    edits.push((tail, "?", 0));
+                }
+            }
+        }
+    }
+    edits.sort_by_key(|edit| edit.0);
+    let mut out = String::with_capacity(text.len() + edits.len());
+    let mut last = 0;
+    for (at, put, replaces) in edits {
+        out.push_str(&text[last..at]);
+        out.push_str(put);
+        last = at + replaces;
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
 /// Small joining words a rewrite may add when it stitches two fragments
 /// together. Pronouns are left out on purpose: "them" must never become "her".
 const JOINING_WORDS: [&str; 7] = ["a", "an", "the", "and", "to", "of", "that"];
@@ -295,6 +482,46 @@ pub fn rewrite_keeps_words(original: &str, rewrite: &str) -> Result<(), String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn punctuation_is_added_by_rule_and_words_are_untouched() {
+        assert_eq!(
+            add_punctuation("Hi Morgan thanks for the call. Yes we can do Friday. Can you send the form."),
+            "Hi Morgan, thanks for the call. Yes, we can do Friday. Can you send the form?"
+        );
+        assert_eq!(add_punctuation("However the price went up. Where is the invoice"), "However, the price went up. Where is the invoice?");
+        // Already punctuated, too short, or not really a question: left alone.
+        for kept in [
+            "Yes, we can do Friday.",
+            "Okay then.",
+            "Do it now.",
+            "Have that signed by noon.",
+            "Should you need anything, call me.",
+            "What a day.",
+            "When we met it was raining.",
+            "Hello everyone.",
+        ] {
+            assert_eq!(add_punctuation(kept), kept);
+        }
+        let said = "Actually could we move it. I think so";
+        assert_eq!(lower_words(&add_punctuation(said)), lower_words(said));
+    }
+
+    #[test]
+    fn writing_styles_follow_fixed_rules() {
+        let said = "Yeah I'm gonna send it over today. it's kinda late but we wanna close";
+        assert_eq!(apply_style(said, "standard"), said);
+        assert_eq!(
+            apply_style(said, "professional"),
+            "Yes I'm going to send it over today. It's kind of late but we want to close."
+        );
+        assert_eq!(apply_style("Sounds good. See you at 3.", "casual"), "Sounds good. See you at 3");
+        assert_eq!(apply_style("Sounds good. See you at 3.", "very-casual"), "sounds good. see you at 3");
+        // "I", acronyms, questions and trailing dots are left as they are.
+        assert_eq!(apply_style("I think so. HR said yes. Are you sure?", "very-casual"), "I think so. HR said yes. are you sure?");
+        assert_eq!(apply_style("Let me think...", "casual"), "Let me think...");
+        assert_eq!(apply_style("  ", "professional"), "");
+    }
 
     #[test]
     fn a_rewrite_may_remove_and_tidy_but_never_add_or_swap() {

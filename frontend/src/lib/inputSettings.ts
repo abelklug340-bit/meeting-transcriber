@@ -12,6 +12,8 @@ export interface InputSettings {
   dictationMode: 'hold' | 'toggle';
   dictationTidy: boolean;
   dictationPolish: boolean;
+  dictationPunctuation: boolean;
+  dictationStyle: 'standard' | 'professional' | 'casual' | 'very-casual';
   dictationHistory: boolean;
   vocabulary: string[];
   recordKeys: number[];

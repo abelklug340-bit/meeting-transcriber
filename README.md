@@ -101,6 +101,11 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
 - **Dictation speed.** Speech is transcribed at each pause after two seconds,
   silence after the last word is dropped, and Recent dictations shows how
   long each one took.
+- **Writing style and punctuation.** Settings, Dictation, Text: Standard,
+  Professional (spoken shortenings written out, full punctuation), Casual or
+  Very casual; and Fuller punctuation, which adds commas after openers and
+  greetings and question marks on questions. Both are fixed rules, so they
+  cannot add words.
 - **Quality.** One choice in Settings, Dictation: Fast (compressed speech
   model), Accurate (full-size model, 2.4 GB) or Cleaned up (full-size model
   plus a local AI pass that removes restarts and filler). That pass may only
