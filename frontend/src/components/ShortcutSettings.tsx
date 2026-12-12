@@ -1,6 +1,7 @@
 "use client"
 
 import { DictationHistory } from "@/components/DictationHistory"
+import { DictationQuality } from "@/components/DictationQuality"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Keyboard, Play, X } from "lucide-react"
 import { toast } from "sonner"
@@ -474,6 +475,12 @@ export function ShortcutSettings({ section }: { section: "dictation" | "calls" }
         )}
       </SettingsCard>
 
+      <DictationQuality
+        rewriteOn={settings.dictationPolish}
+        disabled={busy}
+        onRewrite={(on) => save({ ...(stateRef.current?.settings ?? settings), dictationPolish: on })}
+      />
+
       <SettingsCard title="Text" description="What happens to your words before they are typed.">
         <SettingRow
           label="Tidy up what I say"
@@ -501,18 +508,6 @@ export function ShortcutSettings({ section }: { section: "dictation" | "calls" }
             )
           }
         />
-        <MoreOptions>
-          <SettingRow
-            label="Polish with a local AI model (experimental)"
-            help="Also fixes grammar and self-corrections, on this computer. Adds a few seconds. Uses the small Gemma 3 1B model when it is downloaded in Settings, Notes; otherwise your notes model. If it changes too much or takes too long, you get the unpolished text."
-          >
-            <Switch
-              checked={settings.dictationPolish}
-              disabled={busy}
-              onCheckedChange={(checked) => save({ ...settings, dictationPolish: checked })}
-            />
-          </SettingRow>
-        </MoreOptions>
       </SettingsCard>
 
       <SettingsCard title="Feel" description="The sound and the small capsule that show dictation is listening.">

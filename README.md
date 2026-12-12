@@ -98,6 +98,9 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
 - **Move the dictation dot.** Drag the idle dot: the screen dims, three pads
   appear (left, right, bottom) and the dot snaps to the one it is dropped
   nearest. The same choice is in Settings, Dictation.
+- **Quality.** One choice in Settings, Dictation: Fast (compressed speech
+  model), Accurate (full-size model, 2.4 GB) or Most accurate (full-size model
+  plus a local AI rewrite). It downloads what it needs and switches when ready.
 - **Settings.** Six tabs: General, Dictation, Calls, Transcription, Notes and
   Advanced. Rarely used options sit under "More options" in each group.
 - **Dark mode.** Settings, General, Appearance: match the computer (the

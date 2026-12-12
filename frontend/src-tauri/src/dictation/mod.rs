@@ -63,9 +63,18 @@ pub fn preload_model() {
     });
 }
 
+static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+
+/// Make sure a speech model is loaded: the one chosen in Settings when it is
+/// downloaded, otherwise whichever is available.
 async fn ensure_model() -> Result<(), String> {
     crate::parakeet_engine::commands::parakeet_init().await?;
-    crate::parakeet_engine::commands::parakeet_validate_model_ready().await.map(|_| ())
+    match APP.get() {
+        Some(app) => crate::parakeet_engine::commands::parakeet_validate_model_ready_with_config(app)
+            .await
+            .map(|_| ()),
+        None => crate::parakeet_engine::commands::parakeet_validate_model_ready().await.map(|_| ()),
+    }
 }
 
 struct Listening {
@@ -144,6 +153,7 @@ pub fn start_worker(app: AppHandle) {
     if COMMANDS.set(Mutex::new(tx)).is_err() {
         return;
     }
+    let _ = APP.set(app.clone());
     history::init(&app);
     let spawned = std::thread::Builder::new().name("spoken-dictation".into()).spawn(move || {
         let mut listening: Option<Listening> = None;
