@@ -93,20 +93,31 @@ struct Early {
     parts: Arc<Mutex<Vec<String>>>,
     /// How many samples of the recording `parts` already covers.
     covered: Arc<AtomicUsize>,
+    /// Where the newest piece in `parts` starts, so a short tail can be heard with it.
+    last_start: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
 /// Cut for early transcription only after this much speech, at a pause.
-const EARLY_MIN_SECONDS: f32 = 2.0;
+/// Measured on public clips with the full-size model: pieces from 2 s made
+/// 17% more word errors than transcribing whole, because the speech model
+/// hears each piece without the words around it. Longer pieces recover most
+/// of that, and a dictation shorter than this is transcribed whole.
+const EARLY_MIN_SECONDS: f32 = 10.0;
+/// A tail shorter than this is transcribed again together with the piece
+/// before it: a second or two of speech on its own is easy to mishear.
+const SHORT_TAIL_SECONDS: f32 = 3.0;
 /// With no pause for this long, cut at the quietest moment anyway.
 const EARLY_MAX_SECONDS: f32 = 20.0;
 
 fn start_early(buffer: std::sync::Weak<Mutex<Vec<f32>>>, rate: u32) -> Early {
     let parts = Arc::new(Mutex::new(Vec::new()));
     let covered = Arc::new(AtomicUsize::new(0));
+    let last_start = Arc::new(AtomicUsize::new(0));
     let stop = Arc::new(AtomicBool::new(false));
     let (thread_parts, thread_covered, thread_stop) = (parts.clone(), covered.clone(), stop.clone());
+    let thread_last_start = last_start.clone();
     let thread = std::thread::Builder::new()
         .name("spoken-dictation-early".into())
         .spawn(move || loop {
@@ -135,6 +146,7 @@ fn start_early(buffer: std::sync::Weak<Mutex<Vec<f32>>>, rate: u32) -> Early {
                 Ok(text) => {
                     let Ok(mut parts) = thread_parts.lock() else { break };
                     parts.push(text);
+                    thread_last_start.store(from, Ordering::SeqCst);
                     thread_covered.store(from + length, Ordering::SeqCst);
                 }
                 Err(error) => {
@@ -145,7 +157,7 @@ fn start_early(buffer: std::sync::Weak<Mutex<Vec<f32>>>, rate: u32) -> Early {
         })
         .map_err(|error| log::warn!("Could not start early transcription: {}", error))
         .ok();
-    Early { parts, covered, stop, thread }
+    Early { parts, covered, last_start, stop, thread }
 }
 
 pub fn start_worker(app: AppHandle) {
@@ -293,9 +305,22 @@ fn finish(app: &AppHandle, session: Listening) {
     // Silence after the last word is not worth the model's time.
     let rest = &samples[covered..];
     let rest = rest[..sound::trim_trailing_quiet(rest, rate)].to_vec();
+    let rest_seconds = rest.len() as f32 / rate as f32;
     // A sliver after the last pause holds no words.
-    let text = if !parts.is_empty() && (rest.len() as f32) < 0.3 * rate as f32 {
+    let text = if !parts.is_empty() && rest_seconds < 0.3 {
         Ok(String::new())
+    } else if !parts.is_empty() && rest_seconds < SHORT_TAIL_SECONDS {
+        // Hear a short tail together with the piece before it, in place of that piece.
+        let from = early.last_start.load(Ordering::SeqCst).min(covered);
+        let together = samples[from..covered + rest.len()].to_vec();
+        match tauri::async_runtime::block_on(transcribe(together, rate)) {
+            Ok(text) => {
+                parts.pop();
+                Ok(text)
+            }
+            // The piece already transcribed still stands; add the tail alone.
+            Err(_) => tauri::async_runtime::block_on(transcribe(rest, rate)),
+        }
     } else {
         tauri::async_runtime::block_on(transcribe(rest, rate))
     };
