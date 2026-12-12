@@ -31,37 +31,38 @@ body {
   box-shadow: 0 4px 14px rgba(0, 0, 10, 0.40);
 }
 
-/* The dictation capsule: the SpOken mark with the voice bars under it. */
+/* The dictation indicator: a circle with the SpOken mark. Idle it is a small
+   see-through dot; while the key is held it grows and rings ripple off it. */
 .capsule {
+  --level: 0;
+  position: relative;
   box-sizing: border-box;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  width: 30px;
-  height: 68px;
-  border-radius: 15px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
   background: linear-gradient(160deg, rgba(20, 21, 32, 0.94), rgba(9, 10, 16, 0.94));
-  overflow: hidden;
-  transition: width 0.18s var(--glide), height 0.18s var(--glide), gap 0.18s var(--glide), opacity 0.18s var(--glide), box-shadow 0.2s var(--glide),
+  transition: width 0.2s var(--glide), height 0.2s var(--glide), opacity 0.18s var(--glide), box-shadow 0.2s var(--glide),
     border-color 0.2s var(--glide);
   animation: in-right 0.16s ease-out both;
 }
 
-/* The capsule sits against its edge of the screen. */
-body.side-right { justify-content: flex-end; padding-right: 8px; }
-body.side-left { justify-content: flex-start; padding-left: 8px; }
-body.side-bottom { align-items: flex-end; padding-bottom: 8px; }
+/* The circle sits near its edge of the screen, with room for the rings. */
+body.side-right { justify-content: flex-end; padding-right: 16px; }
+body.side-left { justify-content: flex-start; padding-left: 16px; }
+body.side-bottom { align-items: flex-end; padding-bottom: 16px; }
+body.idle.side-right { padding-right: 8px; }
+body.idle.side-left { padding-left: 8px; }
+body.idle.side-bottom { padding-bottom: 8px; }
 body.wide { justify-content: center; align-items: center; padding: 0; }
 body { box-sizing: border-box; }
 
 /* Idle: a small see-through circle, out of the way until the key is held. */
-.capsule.idle,
-.side-bottom .capsule.idle {
+.capsule.idle {
   width: 22px;
   height: 22px;
-  gap: 0;
   opacity: 0.45;
   box-shadow: 0 2px 6px rgba(0, 0, 10, 0.25);
 }
@@ -69,12 +70,7 @@ body { box-sizing: border-box; }
 .capsule.idle .mark { width: 13px; height: 13px; }
 .mark { transition: width 0.18s var(--glide), height 0.18s var(--glide); }
 .side-left .capsule { animation-name: in-left; }
-.side-bottom .capsule {
-  flex-direction: row;
-  width: 68px;
-  height: 30px;
-  animation-name: in-bottom;
-}
+.side-bottom .capsule { animation-name: in-bottom; }
 .capsule.out { animation: out-right 0.15s ease-in both; }
 .side-left .capsule.out { animation-name: out-left; }
 .side-bottom .capsule.out { animation-name: out-bottom; }
@@ -95,37 +91,52 @@ body { box-sizing: border-box; }
 
 .mark {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: 20px;
+  height: 20px;
 }
 
 .icon {
   flex: none;
-  display: flex;
+  display: none;
   align-items: center;
   justify-content: center;
-  gap: 1.5px;
-  width: 18px;
-  height: 16px;
 }
 
-/* Listening: five bars whose height follows the voice (set from overlay.js). */
-.icon i {
-  display: block;
-  width: 2px;
-  height: 2.5px;
-  border-radius: 1px;
-  background: linear-gradient(180deg, #60a5fa, #6366f1);
-  transition: height 0.09s var(--glide);
+/* Listening: the circle swells a little with the voice (--level is set from
+   overlay.js, 0 to 1) and three rings ripple off it, further when louder. */
+.capsule.listening,
+.capsule.preview {
+  transform: scale(calc(1 + 0.07 * var(--level)));
 }
-
-/* Transcribing: a spinning ring. */
-.icon b {
-  display: block;
-  width: 10px;
-  height: 10px;
+.wave {
+  display: none;
+  position: absolute;
+  inset: -1px;
   border-radius: 50%;
-  border: 1.75px solid rgba(255, 255, 255, 0.20);
+  border: 1.5px solid #818cf8;
+  opacity: 0;
+  pointer-events: none;
+}
+.capsule.listening .wave,
+.capsule.preview .wave {
+  display: block;
+  animation: ripple 1.5s linear infinite;
+}
+.wave:nth-child(2) { animation-delay: -0.5s !important; }
+.wave:nth-child(3) { animation-delay: -1s !important; }
+
+@keyframes ripple {
+  from { transform: scale(1); opacity: calc(0.12 + 0.6 * var(--level)); }
+  to { transform: scale(calc(1.22 + 0.3 * var(--level))); opacity: 0; }
+}
+
+/* Transcribing: an arc circling the rim. */
+.capsule.working::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
+  border: 1.75px solid transparent;
   border-top-color: #818cf8;
   animation: spin 0.8s linear infinite;
 }
@@ -135,10 +146,13 @@ body { box-sizing: border-box; }
 }
 
 /* Done: a tick. */
+.capsule.done .mark { display: none; }
+.capsule.done .icon,
+.capsule.error .icon { display: flex; }
 .icon s {
   display: block;
-  width: 5px;
-  height: 9px;
+  width: 6px;
+  height: 12px;
   margin-top: -3px;
   border: solid #34d399;
   border-width: 0 2px 2px 0;
@@ -167,9 +181,8 @@ body { box-sizing: border-box; }
 }
 
 /* Something went wrong: the capsule widens to say what. */
-.capsule.error,
-.side-bottom .capsule.error {
-  flex-direction: row;
+.capsule.error {
+  overflow: hidden;
   gap: 10px;
   width: auto;
   max-width: 316px;

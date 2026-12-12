@@ -7,15 +7,13 @@ use std::time::Duration;
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 const LABEL: &str = "overlay";
-/// The capsule is 30 x 68; the window is larger so its shadow and slide fit.
-const CAPSULE_SIZE: (f64, f64) = (60.0, 104.0);
+/// The circle is 38 across; the window is larger so the rings rippling off it fit.
+const CAPSULE_SIZE: (f64, f64) = (80.0, 80.0);
 /// Idle, the window is barely larger than the dot, so it blocks almost nothing
 /// underneath while still being something to grab.
 const IDLE_SIZE: (f64, f64) = (38.0, 38.0);
 /// Longest a drag may last before the screen-wide drop layer is taken down regardless.
 const DRAG_LIMIT: Duration = Duration::from_secs(20);
-/// The same capsule lying down, for the bottom of the screen.
-const CAPSULE_FLAT_SIZE: (f64, f64) = (104.0, 60.0);
 /// Wide enough for a sentence, used when something went wrong.
 const MESSAGE_SIZE: (f64, f64) = (340.0, 84.0);
 const PROMPT_SIZE: (f64, f64) = (400.0, 150.0);
@@ -105,7 +103,6 @@ pub fn show_pill(app: &AppHandle, kind: &str, text: &str) -> u64 {
         let size = match (kind, side.as_str()) {
             ("idle", _) => IDLE_SIZE,
             ("error", _) => MESSAGE_SIZE,
-            (_, "bottom") => CAPSULE_FLAT_SIZE,
             _ => CAPSULE_SIZE,
         };
         // Only the idle dot takes the mouse, so it can be dragged to another edge.
@@ -122,7 +119,7 @@ pub fn show_pill(app: &AppHandle, kind: &str, text: &str) -> u64 {
     generation
 }
 
-/// How loud the voice is right now, from 0 to 1. Moves the capsule's bars.
+/// How loud the voice is right now, from 0 to 1. Drives the rings around the circle.
 pub fn level(app: &AppHandle, level: f32) {
     if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.eval(&format!(
@@ -236,7 +233,7 @@ mod tests {
     #[test]
     fn capsule_hugs_the_chosen_edge_and_stays_on_screen() {
         for scale in [1.0, 1.5, 2.0] {
-            for (side, size) in [("right", CAPSULE_SIZE), ("left", CAPSULE_SIZE), ("bottom", CAPSULE_FLAT_SIZE)] {
+            for (side, size) in [("right", CAPSULE_SIZE), ("left", CAPSULE_SIZE), ("bottom", CAPSULE_SIZE)] {
                 let (x, y) = corner(SCREEN, size, scale, side);
                 assert!(x >= 0.0 && x + size.0 * scale <= SCREEN.2, "{side} at {scale}: x {x}");
                 assert!(y >= 0.0 && y + size.1 * scale <= SCREEN.3, "{side} at {scale}: y {y}");

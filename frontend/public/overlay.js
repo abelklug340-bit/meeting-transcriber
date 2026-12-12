@@ -8,25 +8,16 @@
   var promptText = document.getElementById('prompt-text');
   var never = document.getElementById('prompt-never');
 
-  var ICONS = {
-    listening: '<i></i><i></i><i></i><i></i><i></i>',
-    preview: '<i></i><i></i><i></i><i></i><i></i>',
-    working: '<b></b>',
-    done: '<s></s>',
-    error: '<u></u>',
-  };
-  // The middle bars reach higher, like a voice.
-  var REACH = [0.55, 0.85, 1, 0.8, 0.5];
+  var ICONS = { done: '<s></s>', error: '<u></u>' };
   var kindNow = '';
   var previewTimer = null;
+  var smooth = 0;
 
-  function setBars(level) {
-    var bars = pillIcon.getElementsByTagName('i');
-    for (var n = 0; n < bars.length; n++) {
-      // A little variation per bar so they do not move as one block.
-      var wobble = 0.75 + Math.random() * 0.25;
-      bars[n].style.height = (2.5 + 12.5 * level * REACH[n] * wobble).toFixed(1) + 'px';
-    }
+  // How far the rings reach and how much the circle swells. Rises fast and
+  // falls slowly, so the rings do not flicker between syllables.
+  function setLevel(level) {
+    smooth += (level - smooth) * (level > smooth ? 0.6 : 0.25);
+    pill.style.setProperty('--level', smooth.toFixed(3));
   }
 
   function stopPreview() {
@@ -138,7 +129,7 @@
       stopPreview();
       clearDrag();
       prompt.hidden = true;
-      document.body.className = 'side-' + (side || 'right') + (kind === 'error' ? ' wide' : '');
+      document.body.className = 'side-' + (side || 'right') + (kind === 'error' ? ' wide' : '') + (kind === 'idle' ? ' idle' : '');
       // Only slide in when it was not already showing.
       var fresh = pill.hidden || pill.classList.contains('out');
       pill.className = 'capsule ' + kind;
@@ -150,6 +141,8 @@
         pill.style.animation = 'none';
       }
       kindNow = kind;
+      smooth = 0;
+      pill.style.setProperty('--level', '0');
       pillIcon.innerHTML = ICONS[kind] || '';
       pillText.textContent = text || '';
       pill.hidden = false;
@@ -157,13 +150,13 @@
         var started = Date.now();
         previewTimer = setInterval(function () {
           var t = (Date.now() - started) / 1000;
-          setBars(Math.max(0, 0.55 + 0.4 * Math.sin(t * 7) * Math.sin(t * 2.3)));
+          setLevel(Math.max(0, 0.55 + 0.4 * Math.sin(t * 7) * Math.sin(t * 2.3)));
         }, 70);
       }
     },
     // How loud the voice is, 0 to 1. Sent about 15 times a second while listening.
     level: function (value) {
-      if (kindNow === 'listening') setBars(value);
+      if (kindNow === 'listening') setLevel(value);
     },
     // Slide away; the app hides the window right after.
     out: function () {

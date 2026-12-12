@@ -510,7 +510,7 @@ export function ShortcutSettings({ section }: { section: "dictation" | "calls" }
         />
       </SettingsCard>
 
-      <SettingsCard title="Feel" description="The sound and the small capsule that show dictation is listening.">
+      <SettingsCard title="Feel" description="The sound and the small circle that show dictation is listening.">
         <SettingRow label="Sounds" help="A short sound when listening starts and when the text is in. Also plays when a call recording starts.">
           <Switch
             checked={settings.chimes}
@@ -551,7 +551,7 @@ export function ShortcutSettings({ section }: { section: "dictation" | "calls" }
         )}
         <SettingRow
           label="Indicator position"
-          help="A small capsule that moves with your voice. It never takes the keyboard or the mouse."
+          help="A small circle that grows while you speak, with rings that follow your voice. It never takes the keyboard or the mouse."
         >
           <select
             aria-label="Indicator position"
