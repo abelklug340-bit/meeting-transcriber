@@ -30,7 +30,7 @@ export function SetupOverviewStep() {
     {
       number: 1,
       type: 'transcription',
-      title: 'Download Transcription Engine',
+      title: 'Download the speech model',
     },
     {
       number: 2,
@@ -52,7 +52,7 @@ export function SetupOverviewStep() {
     >
       <div className="flex flex-col items-center space-y-10">
         {/* Steps Card */}
-        <div className="w-full max-w-md bg-white rounded-lg border border-gray-200 p-4">
+        <div className="w-full max-w-md glass-tile rounded-2xl p-4">
           <div className="space-y-4">
             {steps.map((step, idx) => {
               return (
@@ -92,7 +92,7 @@ export function SetupOverviewStep() {
         <div className="w-full max-w-xs space-y-4">
           <Button
             onClick={handleContinue}
-            className="w-full h-11 bg-gray-900 hover:bg-gray-800 text-white"
+            className="w-full h-11 rounded-xl text-white font-medium bg-gradient-to-r from-blue-500 to-violet-500 hover:brightness-110 shadow-[0_10px_25px_rgba(79,70,229,0.3)]"
           >
             Let's Go
           </Button>

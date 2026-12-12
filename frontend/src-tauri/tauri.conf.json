@@ -18,7 +18,8 @@
                 "preventOverflow": true,
                 "resizable": true,
                 "fullscreen": false,
-                "decorations": true
+                "decorations": true,
+                "visible": false
             }
         ],
         "macOSPrivateApi": true,

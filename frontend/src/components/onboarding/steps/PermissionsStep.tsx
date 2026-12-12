@@ -146,7 +146,7 @@ export function PermissionsStep() {
 
         {/* Action Buttons */}
         <div className="flex flex-col gap-3 pt-4">
-          <Button onClick={handleFinish} disabled={!allPermissionsGranted} className="w-full h-11">
+          <Button onClick={handleFinish} disabled={!allPermissionsGranted} className="w-full h-11 rounded-xl text-white font-medium bg-gradient-to-r from-blue-500 to-violet-500 hover:brightness-110 shadow-[0_10px_25px_rgba(79,70,229,0.3)]">
             Finish Setup
           </Button>
 

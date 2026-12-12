@@ -39,11 +39,8 @@ export function WelcomeStep() {
       hideProgress={true}
     >
       <div className="flex flex-col items-center space-y-10">
-        {/* Divider */}
-        <div className="w-16 h-px bg-gray-300" />
-
         {/* Features Card */}
-        <div className="w-full max-w-md bg-white rounded-lg border border-gray-200 shadow-sm p-6 space-y-4">
+        <div className="w-full max-w-md glass-tile rounded-2xl p-6 space-y-4">
           {features.map((feature, index) => {
             const Icon = feature.icon;
             return (
@@ -64,9 +61,9 @@ export function WelcomeStep() {
           <Button
             // The setup overview only repeats what the download screen shows.
             onClick={() => goToStep(3)}
-            className="w-full h-11 bg-gray-900 hover:bg-gray-800 text-white"
+            className="w-full h-11 rounded-xl text-white font-medium bg-gradient-to-r from-blue-500 to-violet-500 hover:brightness-110 shadow-[0_10px_25px_rgba(79,70,229,0.3)]"
           >
-            Get Started
+            Get started
           </Button>
           <p className="text-xs text-center text-gray-500">One download, then you try it</p>
         </div>

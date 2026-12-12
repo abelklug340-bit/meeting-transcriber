@@ -556,6 +556,22 @@ pub fn get_language_preference_internal() -> Option<String> {
     LANGUAGE_PREFERENCE.lock().ok().map(|lang| lang.clone())
 }
 
+static MAIN_WINDOW_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Show the main window the first time only: after that, the tray and the
+/// close button decide whether it is visible.
+fn show_main_window_once(app: &tauri::AppHandle) {
+    if MAIN_WINDOW_SHOWN.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        if let Err(error) = window.show() {
+            log::error!("Could not show the main window: {}", error);
+        }
+        let _ = window.set_focus();
+    }
+}
+
 pub fn run() {
     let mut builder = tauri::Builder::default();
 
@@ -586,6 +602,12 @@ pub fn run() {
         .manage(audio::init_system_audio_state())
         .manage(summary::summary_engine::ModelManagerState(Arc::new(tokio::sync::Mutex::new(None))))
         .setup(|_app| {
+            // If the page never reports that it loaded, show the window anyway.
+            let fallback_app = _app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                show_main_window_once(&fallback_app);
+            });
             let verbose = cfg!(debug_assertions)
                 || std::env::var("MEETILY_DEBUG_LOG")
                     .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
@@ -726,6 +748,13 @@ pub fn run() {
             }
 
             Ok(())
+        })
+        // The main window starts hidden and is shown once its page has loaded,
+        // so start-up never flashes an empty white window.
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Finished {
+                show_main_window_once(webview.app_handle());
+            }
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
