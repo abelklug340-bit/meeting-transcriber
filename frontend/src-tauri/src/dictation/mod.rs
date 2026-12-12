@@ -102,7 +102,7 @@ const EARLY_MIN_SECONDS: f32 = 2.0;
 /// With no pause for this long, cut at the quietest moment anyway.
 const EARLY_MAX_SECONDS: f32 = 20.0;
 
-fn start_early(app: AppHandle, buffer: std::sync::Weak<Mutex<Vec<f32>>>, rate: u32) -> Early {
+fn start_early(buffer: std::sync::Weak<Mutex<Vec<f32>>>, rate: u32) -> Early {
     let parts = Arc::new(Mutex::new(Vec::new()));
     let covered = Arc::new(AtomicUsize::new(0));
     let stop = Arc::new(AtomicBool::new(false));
@@ -136,10 +136,6 @@ fn start_early(app: AppHandle, buffer: std::sync::Weak<Mutex<Vec<f32>>>, rate: u
                     let Ok(mut parts) = thread_parts.lock() else { break };
                     parts.push(text);
                     thread_covered.store(from + length, Ordering::SeqCst);
-                    if !thread_stop.load(Ordering::SeqCst) {
-                        let so_far = parts.iter().map(|p| p.trim()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
-                        overlay::words(&app, &so_far);
-                    }
                 }
                 Err(error) => {
                     log::info!("Early dictation transcription stopped: {}", error);
@@ -246,7 +242,7 @@ fn begin(app: &AppHandle) -> Option<Listening> {
     }
     let meter = Arc::new(AtomicBool::new(true));
     start_meter(app.clone(), Arc::downgrade(&buffer), rate, meter.clone());
-    let early = start_early(app.clone(), Arc::downgrade(&buffer), rate);
+    let early = start_early(Arc::downgrade(&buffer), rate);
     Some(Listening { _stream: stream, buffer, rate, since: Instant::now(), meter, early })
 }
 

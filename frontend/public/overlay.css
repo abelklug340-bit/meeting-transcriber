@@ -292,26 +292,3 @@ body.dragging .capsule.idle {
   border: 1.5px solid rgba(165, 180, 252, 0.95);
   transform: scale(1.08);
 }
-
-/* The words recognised so far, beside the capsule. Newest words stay in view. */
-.words {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  max-width: 270px;
-  box-sizing: border-box;
-  padding: 6px 10px;
-  border-radius: 10px;
-  color: rgba(255, 255, 255, 0.92);
-  background: rgba(13, 14, 22, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  font-size: 12px;
-  line-height: 1.3;
-  white-space: nowrap;
-  overflow: hidden;
-  animation: words-in 0.15s var(--glide) both;
-}
-.side-right .words { right: 46px; }
-.side-left .words { left: 46px; }
-.side-bottom .words { top: auto; bottom: 46px; left: 50%; transform: translateX(-50%); }
-@keyframes words-in { from { opacity: 0; } to { opacity: 1; } }
