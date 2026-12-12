@@ -62,14 +62,14 @@ export function ChunkProgressDisplay({
   const getChunkStatusIcon = (status: ChunkStatus['status']) => {
     switch (status) {
       case 'completed':
-        return '✅';
+        return '✓';
       case 'processing':
-        return '⚡';
+        return '…';
       case 'failed':
-        return '❌';
+        return '!';
       case 'pending':
       default:
-        return '⏳';
+        return '·';
     }
   };
 
@@ -246,7 +246,6 @@ export function ChunkProgressDisplay({
       {progress.completed_chunks === progress.total_chunks && progress.total_chunks > 0 && (
         <div className="mt-4 bg-green-50 border border-green-200 rounded-lg p-3">
           <div className="flex items-center space-x-2">
-            <span className="text-green-600">🎉</span>
             <span className="text-sm font-medium text-green-800">
               Processing completed! All {progress.total_chunks} chunks have been transcribed.
             </span>

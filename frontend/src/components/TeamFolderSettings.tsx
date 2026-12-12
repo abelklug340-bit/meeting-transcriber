@@ -52,7 +52,7 @@ export function TeamFolderSettings() {
   }
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
+    <div className="settings-card">
       <h3 className="text-lg font-semibold text-gray-900 mb-2">Team folder</h3>
       <p className="text-sm text-gray-600 mb-4">
         Finished calls are copied here as a notes file, with one row per call in your call log.

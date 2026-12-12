@@ -39,7 +39,7 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
 
 - **Notes write themselves.** After a recording stops, notes are generated with
   the default template, as long as a notes model is set in Settings.
-- **Team folder.** In Settings, General, choose a shared folder (for example one
+- **Team folder.** In Settings, Calls, choose a shared folder (for example one
   synced by Google Drive) and enter your name. Each call is copied to
   `<Team folder>/<Your name>/` as a Markdown file with the notes and transcript,
   and gets one row in your own `call-log.csv` there. Every agent has their own
@@ -50,7 +50,7 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
 - **Copy buttons.** "Copy transcript", "Copy notes" and, when the notes have a
   follow-up message, "Copy follow-up".
 
-- **Dictation.** Off until turned on in Settings, General, Shortcuts and
+- **Dictation.** Off until turned on in Settings, Dictation and
   dictation. Hold the key (Right Ctrl by default), speak, release: the text is
   pasted wherever the cursor is. It uses the local Parakeet model, saves
   nothing, and does no clean-up beyond punctuation. A small capsule at
@@ -59,7 +59,7 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
 - **Tidy dictation.** "Um", "uh" and stuttered words are dropped, and saying
   "scratch that" throws away the sentence you just said. An optional,
   experimental second pass uses the local notes model to fix grammar.
-- **Your words.** A list in Settings, Shortcuts (`Etna => Aetna`, or just
+- **Your words.** A list in Settings, Dictation (`Etna => Aetna`, or just
   `UnitedHealthcare`) is applied to dictation and to new call transcripts.
 - **First run.** After setup, SpOken asks what you use it for (insurance
   sales, other sales, meetings), then has you dictate one sentence. The choice
@@ -91,13 +91,13 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   items, Open questions) or anything you type. It shrinks to a small pill
   with the timer, can be dragged anywhere, and by default is kept out of
   screen shares and screenshots. Answers come from the notes model chosen in
-  Settings, Summary: a local model is free and private but slower and less
+  Settings, Notes: a local model is free and private but slower and less
   sharp, and only reads the most recent part of a long call; an online model
   sends the transcript so far to that provider. Switches are in Settings,
   Shortcuts.
 - **Move the dictation dot.** Drag the idle dot: the screen dims, three pads
   appear (left, right, bottom) and the dot snaps to the one it is dropped
-  nearest. The same choice is in Settings, Shortcuts.
+  nearest. The same choice is in Settings, Dictation.
 - **Dark mode.** Settings, General, Appearance: match the computer (the
   default), light or dark. It covers the main window, its title bar, the notes
   editor and the live meeting window. Colours come from

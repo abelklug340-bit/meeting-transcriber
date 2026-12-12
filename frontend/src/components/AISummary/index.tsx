@@ -684,14 +684,12 @@ export const AISummary = ({ summary, status, error, onSummaryChange, onRegenerat
             className="w-full px-4 py-2 text-left hover:bg-gray-100 flex items-center space-x-2"
             onClick={handleCopyBlocks}
           >
-            <span className="text-gray-600">📋</span>
             <span>Copy {selectedBlocks.length > 1 ? `${selectedBlocks.length} blocks` : 'block'}</span>
           </button>
           <button
             className="w-full px-4 py-2 text-left hover:bg-gray-100 text-red-600 flex items-center space-x-2"
             onClick={handleDeleteBlocks}
           >
-            <span>🗑️</span>
             <span>Delete {selectedBlocks.length > 1 ? `${selectedBlocks.length} blocks` : 'block'}</span>
           </button>
         </div>
@@ -774,7 +772,6 @@ export const AISummary = ({ summary, status, error, onSummaryChange, onRegenerat
             }}
             className="px-2 py-1 text-sm bg-gray-100 hover:bg-gray-200 rounded-md flex items-center space-x-1"
           >
-            <span>📋</span>
             <span>Copy</span>
           </button>
           <button

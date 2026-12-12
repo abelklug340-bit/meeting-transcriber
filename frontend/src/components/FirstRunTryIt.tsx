@@ -24,7 +24,7 @@ const PROFILE_ICONS: Record<Profile, typeof ShieldCheck> = {
 
 const NEXT_STEPS = [
   { icon: Mic, title: 'Record a call', detail: 'Press the red microphone. Notes write themselves when you stop.' },
-  { icon: BookA, title: 'Teach it your words', detail: 'Names and companies go in Settings, Shortcuts, Your words.' },
+  { icon: BookA, title: 'Teach it your words', detail: 'Names and companies go in Settings, Dictation, Your words.' },
   { icon: Lock, title: 'It all stays here', detail: 'Speech is recognised on this computer. Nothing is uploaded.' },
 ];
 
@@ -148,7 +148,7 @@ export function FirstRunTryIt() {
       state = await saveInputSettings(settings);
       setInput(state);
     } catch (cause) {
-      setError(typeof cause === 'string' ? cause : 'Could not turn dictation on. Try it in Settings, Shortcuts.');
+      setError(typeof cause === 'string' ? cause : 'Could not turn dictation on. Try it in Settings, Dictation.');
     }
   }, []);
 
@@ -158,7 +158,7 @@ export function FirstRunTryIt() {
       const state = await getInputState();
       setInput(await saveInputSettings({ ...state.settings, dictationEnabled: true }));
     } catch (cause) {
-      setError(typeof cause === 'string' ? cause : 'Could not turn dictation on. Try it in Settings, Shortcuts.');
+      setError(typeof cause === 'string' ? cause : 'Could not turn dictation on. Try it in Settings, Dictation.');
     }
   }, []);
 
@@ -168,7 +168,7 @@ export function FirstRunTryIt() {
       setInput(await saveInputSettings({ ...state.settings, dictationKeys: keys }));
       box.current?.focus();
     } catch (cause) {
-      setError(typeof cause === 'string' ? cause : 'Could not change the key. Try it in Settings, Shortcuts.');
+      setError(typeof cause === 'string' ? cause : 'Could not change the key. Try it in Settings, Dictation.');
     }
   };
 
@@ -284,7 +284,7 @@ export function FirstRunTryIt() {
                 </div>
               ) : !hasKey ? (
                 <p className="mt-8 text-gray-700">
-                  No dictation key is set on this computer yet. Pick one in Settings, Shortcuts, then dictate anywhere.
+                  No dictation key is set on this computer yet. Pick one in Settings, Dictation, then dictate anywhere.
                 </p>
               ) : (
                 <>

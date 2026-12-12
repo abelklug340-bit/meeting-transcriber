@@ -114,15 +114,15 @@ export function DownloadSummary({ totalModels, downloadedModels, totalSizeMb }: 
     <div className="bg-gray-50 rounded-lg p-3 text-sm">
       <div className="flex items-center justify-between">
         <span className="text-gray-700">
-          📦 {downloadedModels} of {totalModels} models available
+          {downloadedModels} of {totalModels} models available
         </span>
         <span className="text-gray-600">
-          💾 {formatSize(totalSizeMb)} total
+          {formatSize(totalSizeMb)} total
         </span>
       </div>
       {downloadedModels > 0 && (
         <div className="mt-1 text-xs text-green-600">
-          ✓ Models run locally - no internet required for transcription
+          Models run on this computer. No internet is needed to transcribe.
         </div>
       )}
     </div>

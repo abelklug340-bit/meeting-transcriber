@@ -326,3 +326,32 @@
     color: transparent;
   }
 }
+
+/* ---- SpOken settings and quiet motion ---- */
+@layer components {
+  /* The one card every settings group sits in. */
+  .settings-card {
+    @apply glass-tile;
+    border-radius: 1rem;
+    padding: 1.5rem;
+  }
+
+  /* Things that appear fade in once, briefly. */
+  .fade-in-soft {
+    animation: fade-in-soft 150ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+}
+
+@keyframes fade-in-soft {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

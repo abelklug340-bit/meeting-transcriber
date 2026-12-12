@@ -1,5 +1,6 @@
 "use client";
 
+import { Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LANGUAGE_OPTIONS } from "@/lib/summary-languages";
 import { useRecentLanguages } from "@/hooks/useRecentLanguages";
@@ -86,7 +87,7 @@ export function LanguagePickerPopover({
       aria-label="Pick summary language"
     >
       <div className="flex items-center gap-2 px-3 py-2.5 border-b border-gray-100">
-        <span className="text-gray-400 text-sm">🔍</span>
+        <Search className="h-4 w-4 text-gray-400" aria-hidden="true" />
         <input
           ref={inputRef}
           type="text"

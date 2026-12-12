@@ -163,7 +163,7 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
     }
   };
 
-  if (loading) {
+  if (loading || !preferences) {
     return (
       <div className="animate-pulse">
         <div className="h-4 bg-gray-200 rounded w-1/4 mb-4"></div>
@@ -175,22 +175,19 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
   return (
     <div className="space-y-6">
       <div>
-        <h3 className="text-lg font-semibold mb-4">Recording Settings</h3>
-        <p className="text-sm text-gray-600 mb-6">
-          Configure how your audio recordings are saved during meetings.
-        </p>
-        <p className="text-sm text-gray-600 -mt-4 mb-6">
+        <h3 className="text-base font-semibold text-gray-900">Audio</h3>
+        <p className="mt-1 text-sm text-gray-600">
           Headphones give the cleanest transcript. On speakers, your microphone also hears the
           other side; SpOken removes the echo it can recognise.
         </p>
       </div>
 
       {/* Auto Save Toggle */}
-      <div className="flex items-center justify-between p-4 border rounded-lg">
+      <div className="flex items-center justify-between gap-6">
         <div className="flex-1">
-          <div className="font-medium">Save Audio Recordings</div>
+          <div className="text-sm font-medium text-gray-900">Keep the audio</div>
           <div className="text-sm text-gray-600">
-            Automatically save audio files when recording stops
+            Save the audio file when a recording stops
           </div>
         </div>
         <Switch

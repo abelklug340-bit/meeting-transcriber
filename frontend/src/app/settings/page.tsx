@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { ArrowLeft, Settings2, Mic, Database as DatabaseIcon, SparkleIcon, FlaskConical } from 'lucide-react';
+import { ArrowLeft, Settings2, Mic, Phone, AudioLines, NotebookPen, SlidersHorizontal } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
 import { motion } from 'framer-motion';
@@ -10,16 +10,19 @@ import { RecordingSettings } from '@/components/RecordingSettings';
 import { PreferenceSettings } from '@/components/PreferenceSettings';
 import { SummaryModelSettings } from '@/components/SummaryModelSettings';
 import { BetaSettings } from '@/components/BetaSettings';
+import { ShortcutSettings } from '@/components/ShortcutSettings';
+import { TeamFolderSettings } from '@/components/TeamFolderSettings';
 import { useConfig } from '@/contexts/ConfigContext';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
 // Tabs configuration (constant)
 const TABS = [
   { value: 'general', label: 'General', icon: Settings2 },
-  { value: 'recording', label: 'Recordings', icon: Mic },
-  { value: 'Transcriptionmodels', label: 'Transcription', icon: DatabaseIcon },
-  { value: 'summaryModels', label: 'Summary', icon: SparkleIcon },
-  { value: 'beta', label: 'Beta', icon: FlaskConical }
+  { value: 'dictation', label: 'Dictation', icon: Mic },
+  { value: 'calls', label: 'Calls', icon: Phone },
+  { value: 'Transcriptionmodels', label: 'Transcription', icon: AudioLines },
+  { value: 'summaryModels', label: 'Notes', icon: NotebookPen },
+  { value: 'advanced', label: 'Advanced', icon: SlidersHorizontal }
 ] as const;
 
 export default function SettingsPage() {
@@ -63,29 +66,28 @@ export default function SettingsPage() {
   }, [activeTab]);
 
   return (
-    <div className="h-screen bg-gray-50 flex flex-col">
+    <div className="h-screen flex flex-col">
       {/* Fixed Header */}
-      <div className="sticky top-0 z-10 bg-gray-50 border-b border-gray-200">
-        <div className="max-w-6xl mx-auto px-8 py-6">
-          <div className="flex items-center gap-4">
+      <div className="sticky top-0 z-10">
+        <div className="max-w-3xl mx-auto px-8 pt-6 pb-2">
+          <div className="flex items-center gap-3">
             <button
               onClick={() => router.back()}
-              className="flex items-center gap-2 text-gray-600 hover:text-gray-900 transition-colors"
+              aria-label="Back"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-colors"
             >
               <ArrowLeft className="w-5 h-5" />
-              <span>Back</span>
             </button>
-            <h1 className="text-3xl font-bold">Settings</h1>
+            <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Settings</h1>
           </div>
         </div>
       </div>
 
       {/* Scrollable Content */}
       <div className="flex-1 overflow-y-auto">
-        <div className="max-w-6xl mx-auto p-8 pt-6">
-          {/* Tabs */}
+        <div className="max-w-3xl mx-auto px-8 pb-10">
           <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList className="bg-transparent relative rounded-none border-b border-gray-200 p-0 h-auto">
+            <TabsList className="bg-transparent relative rounded-none border-b border-gray-200 p-0 h-auto w-full justify-start">
               {TABS.map((tab, index) => {
                 const Icon = tab.icon;
                 return (
@@ -93,7 +95,7 @@ export default function SettingsPage() {
                     key={tab.value}
                     value={tab.value}
                     ref={el => { tabRefs.current[index] = el }}
-                    className="flex items-center gap-2 px-6 py-4 bg-transparent rounded-none border-0 data-[state=active]:bg-transparent data-[state=active]:text-blue-600 data-[state=active]:shadow-none text-gray-600 hover:text-gray-900 relative z-10"
+                    className="flex items-center gap-2 px-4 py-3 bg-transparent rounded-none border-0 data-[state=active]:bg-transparent data-[state=active]:text-blue-600 data-[state=active]:shadow-none text-gray-600 hover:text-gray-900 relative z-10"
                   >
                     <Icon className="w-4 h-4" />
                     {tab.label}
@@ -102,29 +104,37 @@ export default function SettingsPage() {
               })}
 
               <motion.div
-                className="absolute bottom-0 z-20 h-0.5 bg-blue-600"
+                className="absolute bottom-0 z-20 h-0.5 rounded-full bg-blue-600"
                 layoutId="underline"
                 style={{ left: underlineStyle.left, width: underlineStyle.width }}
                 transition={{ type: 'spring', stiffness: 400, damping: 40 }}
               />
             </TabsList>
 
-            <TabsContent value="general">
-              <PreferenceSettings />
+            <TabsContent value="general" className="mt-6 fade-in-soft">
+              <PreferenceSettings section="general" />
             </TabsContent>
-            <TabsContent value="recording">
-              <RecordingSettings />
+            <TabsContent value="dictation" className="mt-6 fade-in-soft">
+              <ShortcutSettings section="dictation" />
             </TabsContent>
-            <TabsContent value="Transcriptionmodels">
+            <TabsContent value="calls" className="mt-6 space-y-6 fade-in-soft">
+              <ShortcutSettings section="calls" />
+              <TeamFolderSettings />
+              <div className="settings-card">
+                <RecordingSettings />
+              </div>
+            </TabsContent>
+            <TabsContent value="Transcriptionmodels" className="mt-6 fade-in-soft">
               <TranscriptSettings
                 transcriptModelConfig={transcriptModelConfig}
                 setTranscriptModelConfig={setTranscriptModelConfig}
               />
             </TabsContent>
-            <TabsContent value="summaryModels">
+            <TabsContent value="summaryModels" className="mt-6 fade-in-soft">
               <SummaryModelSettings />
             </TabsContent>
-            <TabsContent value="beta" className="mt-6">
+            <TabsContent value="advanced" className="mt-6 space-y-6 fade-in-soft">
+              <PreferenceSettings section="advanced" />
               <BetaSettings />
             </TabsContent>
           </Tabs>

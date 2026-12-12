@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { Keyboard, Play, X } from "lucide-react"
 import { toast } from "sonner"
 import { Switch } from "./ui/switch"
+import { MoreOptions, quietButton, quietSelect, SettingRow, SettingsCard } from "./ui/settings"
 import {
   beginKeyCapture,
   cancelKeyCapture,
@@ -25,8 +26,7 @@ import { INSURANCE_VOCABULARY, mergeVocabulary } from "@/lib/profile"
 
 type Target = "dictation" | "record"
 
-const buttonClass =
-  "px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-100 transition-colors disabled:opacity-50"
+const buttonClass = quietButton
 
 function KeyRow({
   label,
@@ -62,9 +62,9 @@ function KeyRow({
   onCancel: () => void
 }) {
   return (
-    <div className="p-4 border rounded-lg bg-gray-50">
-      <div className="font-medium">{label}</div>
-      <p className="text-sm text-gray-600 mt-1 mb-3">{help}</p>
+    <div>
+      <div className="text-sm font-medium text-gray-900">{label}</div>
+      <p className="text-sm text-gray-600 mt-0.5 mb-3">{help}</p>
       {capturing ? (
         <div className="flex flex-wrap items-center gap-3">
           <span
@@ -81,7 +81,7 @@ function KeyRow({
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-2 px-3 py-2 text-sm rounded-md border border-gray-300 bg-white font-medium min-w-[7rem]">
+          <span className="inline-flex items-center gap-2 px-3 py-1.5 text-sm rounded-lg border border-gray-300 bg-white font-medium min-w-[7rem]">
             <Keyboard className="w-4 h-4 text-gray-500" />
             {keyName || "Not set"}
           </span>
@@ -103,7 +103,7 @@ function KeyRow({
       {problem && !capturing && <p className="mt-3 text-sm text-red-700">Not saved: {problem}</p>}
       {presets.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <span className="text-sm text-gray-600">Quick picks:</span>
+          <span className="text-sm text-gray-500">Quick picks</span>
           {presets.map((preset) => {
             const selected = preset.keys.length === currentKeys.length && preset.keys.every((k) => currentKeys.includes(k))
             return (
@@ -140,7 +140,7 @@ function VocabularyEditor({
 
   return (
     <div>
-      <div className="font-medium text-gray-900">Your words</div>
+      <div className="text-sm font-medium text-gray-900">Your words</div>
       <p className="text-sm text-gray-600">
         Names, companies and terms SpOken should get right, in dictation and in call transcripts. One per line. Write{" "}
         <code className="px-1 rounded bg-gray-100">Etna =&gt; Aetna</code> to fix a word that is heard wrong, or just{" "}
@@ -154,7 +154,7 @@ function VocabularyEditor({
         rows={Math.min(10, Math.max(4, cleaned.length + 1))}
         spellCheck={false}
         placeholder={"Etna => Aetna\nUnitedHealthcare\nDana Okafor"}
-        className="mt-2 w-full px-3 py-2 text-sm font-mono border border-gray-300 rounded-md bg-white"
+        className="mt-2 w-full px-3 py-2 text-sm font-mono border border-gray-300 rounded-lg bg-white"
       />
       <div className="flex flex-wrap items-center gap-2 mt-2">
         <button className={buttonClass} disabled={disabled || !changed} onClick={() => onSave(cleaned)}>
@@ -175,7 +175,7 @@ function VocabularyEditor({
   )
 }
 
-export function ShortcutSettings() {
+export function ShortcutSettings({ section }: { section: "dictation" | "calls" }) {
   const [state, setState] = useState<InputState | null>(null)
   const [capturing, setCapturing] = useState<Target | null>(null)
   const [pressed, setPressed] = useState("")
@@ -241,7 +241,7 @@ export function ShortcutSettings() {
         target === "dictation"
           ? { ...current.settings, dictationKeys: captured.keys }
           : { ...current.settings, recordKeys: captured.keys }
-      const saved = await save(next, `Set to ${captured.name}`)
+      const saved = await save(next)
       setProblem(saved ? null : { target, text: lastError.current })
       if (saved && captured.warning) toast.warning(captured.warning, { duration: 9000 })
     })
@@ -258,10 +258,10 @@ export function ShortcutSettings() {
 
   if (state.platform === "other") {
     return (
-      <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
-        <h3 className="text-lg font-semibold text-gray-900 mb-2">Shortcuts and dictation</h3>
-        <p className="text-sm text-gray-600">Not available on this system.</p>
-      </div>
+      <SettingsCard
+        title={section === "dictation" ? "Dictation" : "Call shortcuts"}
+        description="Not available on this system."
+      />
     )
   }
 
@@ -293,7 +293,7 @@ export function ShortcutSettings() {
     if (capturing) await stopCapture()
     const next: InputSettings =
       target === "dictation" ? { ...settings, dictationKeys: keys } : { ...settings, recordKeys: keys }
-    const saved = await save(next, "Key set")
+    const saved = await save(next)
     setProblem(saved ? null : { target, text: lastError.current })
   }
   const sameKeys = (a: number[], b: number[]) => a.length === b.length && a.every((k) => b.includes(k))
@@ -304,15 +304,10 @@ export function ShortcutSettings() {
     (settings.dictationEnabled || settings.recordKeys.length > 0)
   const busy = capturing !== null
 
-  return (
-    <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
-      <h3 className="text-lg font-semibold text-gray-900 mb-2">Shortcuts and dictation</h3>
-      <p className="text-sm text-gray-600 mb-4">
-        Bind any key, combination or mouse side button. These work while you are in any app.
-      </p>
-
+  const warnings = (
+    <>
       {needsPermission && (
-        <div className="mb-4 p-4 rounded-lg border border-amber-300 bg-amber-50 text-sm text-amber-900">
+        <div className="p-4 rounded-xl border border-amber-300 bg-amber-50 text-sm text-amber-900">
           <div className="font-medium mb-1">One permission needed</div>
           <p className="mb-3">
             To notice your key and type into other apps, macOS needs SpOken allowed under Privacy &amp; Security,
@@ -324,31 +319,127 @@ export function ShortcutSettings() {
         </div>
       )}
       {state.listener === "failed" && (
-        <div className="mb-4 p-4 rounded-lg border border-red-300 bg-red-50 text-sm text-red-900">
+        <div className="p-4 rounded-xl border border-red-300 bg-red-50 text-sm text-red-900">
           Key bindings are not working: {state.listenerError ?? "unknown error"}
         </div>
       )}
+    </>
+  )
 
-      <div className="space-y-4">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="font-medium text-gray-900">Dictation</div>
-            <p className="text-sm text-gray-600">
-              Speak and the text is typed wherever your cursor is. It runs on this computer and nothing leaves it.
+  if (section === "calls") {
+    return (
+      <div className="space-y-6">
+        {warnings}
+        <SettingsCard
+          title="Starting a recording"
+          description="You always confirm that everyone knows before a recording starts."
+        >
+          <KeyRow
+            label="Start or stop key"
+            help="Press it from any app."
+            keyName={state.recordKeyName}
+            capturing={capturing === "record"}
+            pressed={pressed}
+            silent={silent}
+            problem={problem?.target === "record" ? problem.text : ""}
+            presets={(state.keyPresets ?? []).filter((preset) => !sameKeys(preset.keys, settings.dictationKeys))}
+            currentKeys={settings.recordKeys}
+            onPick={(keys) => pick("record", keys)}
+            disabled={busy}
+            onChange={() => startCapture("record")}
+            onClear={() => save({ ...settings, recordKeys: [] })}
+            onCancel={stopCapture}
+          />
+          <SettingRow
+            label="Ask to record when a call starts"
+            help="When another app starts using your microphone, SpOken asks. It never starts by itself. Calls on a mobile phone are not detected."
+          >
+            <Switch
+              checked={settings.callDetect}
+              disabled={busy}
+              onCheckedChange={(checked) => save({ ...settings, callDetect: checked })}
+            />
+          </SettingRow>
+          {settings.callDetect && settings.ignoredApps.length > 0 && (
+            <div>
+              <div className="text-sm font-medium text-gray-900 mb-2">Never asks for</div>
+              <div className="flex flex-wrap gap-2">
+                {settings.ignoredApps.map((app) => (
+                  <span
+                    key={app}
+                    className="inline-flex items-center gap-1 pl-3 pr-1 py-1 text-sm rounded-full border border-gray-300 bg-white"
+                  >
+                    {app}
+                    <button
+                      aria-label={`Ask again for ${app}`}
+                      className="p-1 rounded-full hover:bg-gray-100"
+                      onClick={() =>
+                        save({ ...settings, ignoredApps: settings.ignoredApps.filter((name) => name !== app) })
+                      }
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </SettingsCard>
+
+        <SettingsCard
+          title="Live meeting window"
+          description="A small window that stays on top during a call. It shows the words as they are transcribed and answers questions about the call so far."
+          action={
+            <button className={buttonClass} onClick={() => showLiveWindow().catch(() => undefined)}>
+              Show it
+            </button>
+          }
+        >
+          <SettingRow label="Open it when a recording starts">
+            <Switch
+              checked={settings.liveOverlay}
+              disabled={busy}
+              onCheckedChange={(checked) => save({ ...settings, liveOverlay: checked })}
+            />
+          </SettingRow>
+          <MoreOptions>
+            <SettingRow label="Keep it out of screen shares and screenshots">
+              <Switch
+                checked={settings.livePrivate}
+                disabled={busy}
+                onCheckedChange={(checked) => save({ ...settings, livePrivate: checked })}
+              />
+            </SettingRow>
+            <p className="text-xs text-gray-500">
+              Answers come from the notes model chosen in Settings, Notes. A local model is free and private but
+              slower and less sharp; an online one sends the transcript so far to that provider.
             </p>
-          </div>
+          </MoreOptions>
+        </SettingsCard>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-6">
+      {warnings}
+      <SettingsCard
+        title="Dictation"
+        description="Speak and the text is typed wherever your cursor is. It runs on this computer and nothing leaves it."
+        action={
           <Switch
+            aria-label="Dictation"
             checked={settings.dictationEnabled}
             disabled={busy}
             onCheckedChange={(checked) => save({ ...settings, dictationEnabled: checked })}
           />
-        </div>
-
+        }
+      >
         {settings.dictationEnabled && (
           <>
             <KeyRow
               label="Dictation key"
-              help="Text appears when you finish. Dictation pauses while a call is being recorded."
+              help="Any key, combination or mouse side button. It works while you are in any app."
               keyName={state.dictationKeyName}
               capturing={capturing === "dictation"}
               pressed={pressed}
@@ -361,10 +452,11 @@ export function ShortcutSettings() {
               onChange={() => startCapture("dictation")}
               onCancel={stopCapture}
             />
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="text-sm font-medium text-gray-800" htmlFor="dictation-mode">
-                How it works
-              </label>
+            <SettingRow
+              label="How it works"
+              help="Dictation pauses while a call is being recorded."
+              htmlFor="dictation-mode"
+            >
               <select
                 id="dictation-mode"
                 value={settings.dictationMode}
@@ -372,42 +464,32 @@ export function ShortcutSettings() {
                 onChange={(event) =>
                   save({ ...settings, dictationMode: event.target.value === "toggle" ? "toggle" : "hold" })
                 }
-                className="px-3 py-2 text-sm border border-gray-300 rounded-md bg-white"
+                className={quietSelect}
               >
                 <option value="hold">Hold the key while talking</option>
                 <option value="toggle">Press once to start, again to stop</option>
               </select>
-            </div>
-            <label className="flex items-start gap-3 text-sm text-gray-700">
-              <Switch
-                checked={settings.dictationTidy}
-                disabled={busy}
-                onCheckedChange={(checked) => save({ ...settings, dictationTidy: checked })}
-              />
-              <span>
-                <span className="font-medium text-gray-900">Tidy up what I say</span>
-                <br />
-                Drops "um" and "uh" and stuttered words. Say "scratch that" to throw away the sentence you just said.
-                Instant.
-              </span>
-            </label>
-            <label className="flex items-start gap-3 text-sm text-gray-700">
-              <Switch
-                checked={settings.dictationPolish}
-                disabled={busy}
-                onCheckedChange={(checked) => save({ ...settings, dictationPolish: checked })}
-              />
-              <span>
-                <span className="font-medium text-gray-900">Polish with a local AI model (experimental)</span>
-                <br />
-                Also fixes grammar and self-corrections, on this computer. Adds a few seconds. Uses the small Gemma 3
-                1B model when it is downloaded in Settings, Summary, which is the fastest; otherwise your notes model.
-                If the model changes too much or takes too long, you get the unpolished text.
-              </span>
-            </label>
+            </SettingRow>
           </>
         )}
+      </SettingsCard>
 
+      <SettingsCard title="Text" description="What happens to your words before they are typed.">
+        <SettingRow
+          label="Tidy up what I say"
+          help={'Drops "um" and "uh" and stuttered words. Say "scratch that" to throw away the sentence you just said.'}
+        >
+          <Switch
+            checked={settings.dictationTidy}
+            disabled={busy}
+            onCheckedChange={(checked) => save({ ...settings, dictationTidy: checked })}
+          />
+        </SettingRow>
+        <VocabularyEditor
+          lines={settings.vocabulary}
+          disabled={busy}
+          onSave={(lines) => save({ ...settings, vocabulary: lines }, "Your words are saved")}
+        />
         <DictationHistory
           enabled={settings.dictationHistory}
           disabled={busy}
@@ -419,121 +501,36 @@ export function ShortcutSettings() {
             )
           }
         />
-
-        <VocabularyEditor
-          lines={settings.vocabulary}
-          disabled={busy}
-          onSave={(lines) => save({ ...settings, vocabulary: lines }, "Your words are saved")}
-        />
-
-        <KeyRow
-          label="Start or stop a call recording"
-          help="Press it from any app. You still confirm that everyone knows before recording starts."
-          keyName={state.recordKeyName}
-          capturing={capturing === "record"}
-          pressed={pressed}
-          silent={silent}
-          problem={problem?.target === "record" ? problem.text : ""}
-          presets={(state.keyPresets ?? []).filter((preset) => !sameKeys(preset.keys, settings.dictationKeys))}
-          currentKeys={settings.recordKeys}
-          onPick={(keys) => pick("record", keys)}
-          disabled={busy}
-          onChange={() => startCapture("record")}
-          onClear={() => save({ ...settings, recordKeys: [] }, "Key cleared")}
-          onCancel={stopCapture}
-        />
-
-        <div>
-          <div className="font-medium text-gray-900">Dictation indicator</div>
-          <p className="text-sm text-gray-600">
-            A small capsule at the side of the screen that moves with your voice while you dictate. It never
-            takes the keyboard or the mouse.
-          </p>
-          <div className="flex flex-wrap items-center gap-2 mt-2">
-            <select
-              aria-label="Indicator position"
-              value={settings.overlayPosition}
-              disabled={busy}
-              onChange={(event) =>
-                save({ ...settings, overlayPosition: event.target.value as typeof settings.overlayPosition })
-              }
-              className="px-3 py-2 text-sm border border-gray-300 rounded-md bg-white"
-            >
-              <option value="right">Right edge</option>
-              <option value="left">Left edge</option>
-              <option value="bottom">Bottom centre</option>
-            </select>
-            <button className={buttonClass} onClick={() => previewOverlay().catch(() => undefined)}>
-              Show it
-            </button>
-          </div>
-          <label className="flex items-center gap-2 mt-3 text-sm text-gray-700">
+        <MoreOptions>
+          <SettingRow
+            label="Polish with a local AI model (experimental)"
+            help="Also fixes grammar and self-corrections, on this computer. Adds a few seconds. Uses the small Gemma 3 1B model when it is downloaded in Settings, Notes; otherwise your notes model. If it changes too much or takes too long, you get the unpolished text."
+          >
             <Switch
-              checked={settings.overlayIdle}
+              checked={settings.dictationPolish}
               disabled={busy}
-              onCheckedChange={(checked) => save({ ...settings, overlayIdle: checked })}
+              onCheckedChange={(checked) => save({ ...settings, dictationPolish: checked })}
             />
-            Keep a small see-through dot on screen when dictation is idle
-          </label>
-        </div>
+          </SettingRow>
+        </MoreOptions>
+      </SettingsCard>
 
-        <div>
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <div className="font-medium text-gray-900">Live meeting window</div>
-              <p className="text-sm text-gray-600">
-                A small window that stays on top during a call. It shows the words as they are transcribed, answers
-                questions about the call so far with your notes model, and shrinks to a small pill. Drag it anywhere.
-              </p>
-            </div>
-            <button className={buttonClass} onClick={() => showLiveWindow().catch(() => undefined)}>
-              Show it
-            </button>
-          </div>
-          <label className="flex items-center gap-2 mt-3 text-sm text-gray-700">
-            <Switch
-              checked={settings.liveOverlay}
-              disabled={busy}
-              onCheckedChange={(checked) => save({ ...settings, liveOverlay: checked })}
-            />
-            Open it automatically when a recording starts
-          </label>
-          <label className="flex items-center gap-2 mt-2 text-sm text-gray-700">
-            <Switch
-              checked={settings.livePrivate}
-              disabled={busy}
-              onCheckedChange={(checked) => save({ ...settings, livePrivate: checked })}
-            />
-            Keep it out of screen shares and screenshots
-          </label>
-          <p className="text-xs text-gray-500 mt-2">
-            Answers come from the notes model chosen in Settings, Summary. A local model is free and private but slower
-            and less sharp; an online one sends the transcript so far to that provider.
-          </p>
-        </div>
-
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="font-medium text-gray-900">Sounds</div>
-            <p className="text-sm text-gray-600">
-              A short chime when dictation starts listening and when the text is in, and when a call recording
-              starts.
-            </p>
-          </div>
+      <SettingsCard title="Feel" description="The sound and the small capsule that show dictation is listening.">
+        <SettingRow label="Sounds" help="A short sound when listening starts and when the text is in. Also plays when a call recording starts.">
           <Switch
             checked={settings.chimes}
             disabled={busy}
             onCheckedChange={(checked) => save({ ...settings, chimes: checked })}
           />
-        </div>
+        </SettingRow>
         {settings.chimes && (
           <div className="flex flex-wrap items-center gap-2">
             <select
-              aria-label="Chime"
+              aria-label="Sound"
               value={settings.chimeStyle}
               disabled={busy}
               onChange={(event) => save({ ...settings, chimeStyle: Number(event.target.value) })}
-              className="px-3 py-2 text-sm border border-gray-300 rounded-md bg-white"
+              className={quietSelect}
             >
               {state.chimeStyles.map(([id, name]) => (
                 <option key={id} value={id}>
@@ -546,57 +543,48 @@ export function ShortcutSettings() {
               onClick={() => previewChime(settings.chimeStyle, true).catch(() => undefined)}
             >
               <Play className="w-4 h-4" />
-              Start sound
+              Start
             </button>
             <button
               className={`${buttonClass} inline-flex items-center gap-2`}
               onClick={() => previewChime(settings.chimeStyle, false).catch(() => undefined)}
             >
               <Play className="w-4 h-4" />
-              Done sound
+              Done
             </button>
           </div>
         )}
-
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="font-medium text-gray-900">Ask to record when a call starts</div>
-            <p className="text-sm text-gray-600">
-              When another app starts using your microphone, SpOken asks whether to record. It never starts by
-              itself. Calls on a mobile phone are not detected.
-            </p>
-          </div>
-          <Switch
-            checked={settings.callDetect}
+        <SettingRow
+          label="Indicator position"
+          help="A small capsule that moves with your voice. It never takes the keyboard or the mouse."
+        >
+          <select
+            aria-label="Indicator position"
+            value={settings.overlayPosition}
             disabled={busy}
-            onCheckedChange={(checked) => save({ ...settings, callDetect: checked })}
-          />
-        </div>
-        {settings.callDetect && settings.ignoredApps.length > 0 && (
-          <div>
-            <div className="text-sm font-medium text-gray-800 mb-2">Never asks for</div>
-            <div className="flex flex-wrap gap-2">
-              {settings.ignoredApps.map((app) => (
-                <span
-                  key={app}
-                  className="inline-flex items-center gap-1 pl-3 pr-1 py-1 text-sm rounded-full border border-gray-300 bg-white"
-                >
-                  {app}
-                  <button
-                    aria-label={`Ask again for ${app}`}
-                    className="p-1 rounded-full hover:bg-gray-100"
-                    onClick={() =>
-                      save({ ...settings, ignoredApps: settings.ignoredApps.filter((name) => name !== app) })
-                    }
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
+            onChange={(event) =>
+              save({ ...settings, overlayPosition: event.target.value as typeof settings.overlayPosition })
+            }
+            className={quietSelect}
+          >
+            <option value="right">Right edge</option>
+            <option value="left">Left edge</option>
+            <option value="bottom">Bottom centre</option>
+          </select>
+          <button className={buttonClass} onClick={() => previewOverlay().catch(() => undefined)}>
+            Show it
+          </button>
+        </SettingRow>
+        <MoreOptions>
+          <SettingRow label="Keep a small see-through dot on screen when idle" help="Drag it to move the indicator to another edge.">
+            <Switch
+              checked={settings.overlayIdle}
+              disabled={busy}
+              onCheckedChange={(checked) => save({ ...settings, overlayIdle: checked })}
+            />
+          </SettingRow>
+        </MoreOptions>
+      </SettingsCard>
     </div>
   )
 }

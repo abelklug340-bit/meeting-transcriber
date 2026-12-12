@@ -112,7 +112,7 @@ function MeetingDetailsContent() {
       } else {
         console.log('⚠️ No model configured and gemma3:1b not found');
         toast.info('Notes were not written for this call', {
-          description: 'No notes model is set up yet. Pick one in Settings, under Summary, then press Generate Summary.',
+          description: 'No notes model is set up yet. Pick one in Settings, under Notes, then press Generate Summary.',
           duration: 10000,
         });
       }

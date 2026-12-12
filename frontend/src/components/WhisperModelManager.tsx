@@ -658,15 +658,12 @@ function ModelCard({
             {/* Model Specs */}
             <div className="flex items-center space-x-4 text-sm text-gray-600 ml-9 mt-1.5">
               <span className="flex items-center space-x-1">
-                <span>📦</span>
                 <span>{formatFileSize(model.size_mb)}</span>
               </span>
               <span className="flex items-center space-x-1">
-                <span>🎯</span>
                 <span>{model.accuracy} accuracy</span>
               </span>
               <span className="flex items-center space-x-1">
-                <span>⚡</span>
                 <span>{model.speed} processing</span>
               </span>
             </div>
