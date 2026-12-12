@@ -1,3 +1,6 @@
+/* One easing curve for every change the capsule makes. */
+:root { --glide: cubic-bezier(0.2, 0, 0, 1); }
+
 html,
 body {
   margin: 0;
@@ -41,8 +44,8 @@ body {
   border-radius: 15px;
   background: linear-gradient(160deg, rgba(20, 21, 32, 0.94), rgba(9, 10, 16, 0.94));
   overflow: hidden;
-  transition: width 0.18s ease, height 0.18s ease, gap 0.18s ease, opacity 0.18s ease, box-shadow 0.2s ease,
-    border-color 0.2s ease;
+  transition: width 0.18s var(--glide), height 0.18s var(--glide), gap 0.18s var(--glide), opacity 0.18s var(--glide), box-shadow 0.2s var(--glide),
+    border-color 0.2s var(--glide);
   animation: in-right 0.16s ease-out both;
 }
 
@@ -64,7 +67,7 @@ body { box-sizing: border-box; }
 }
 .capsule.idle .icon { display: none; }
 .capsule.idle .mark { width: 13px; height: 13px; }
-.mark { transition: width 0.18s ease, height 0.18s ease; }
+.mark { transition: width 0.18s var(--glide), height 0.18s var(--glide); }
 .side-left .capsule { animation-name: in-left; }
 .side-bottom .capsule {
   flex-direction: row;
@@ -113,7 +116,7 @@ body { box-sizing: border-box; }
   height: 2.5px;
   border-radius: 1px;
   background: linear-gradient(180deg, #60a5fa, #6366f1);
-  transition: height 0.09s ease-out;
+  transition: height 0.09s var(--glide);
 }
 
 /* Transcribing: a spinning ring. */
@@ -253,7 +256,7 @@ button.quiet:hover {
 }
 
 /* ---- Dragging the idle dot to another edge ---- */
-.capsule.idle { cursor: grab; transition: opacity 0.15s ease, width 0.18s ease, height 0.18s ease; }
+.capsule.idle { cursor: grab; transition: opacity 0.15s var(--glide), width 0.18s var(--glide), height 0.18s var(--glide); }
 .capsule.idle:hover { opacity: 0.95; }
 
 .zones { position: fixed; inset: 0; }
@@ -279,7 +282,7 @@ body.dragging .capsule.idle {
   border-radius: 27px;
   background: rgba(255, 255, 255, 0.10);
   border: 1.5px dashed rgba(255, 255, 255, 0.45);
-  transition: background 0.12s ease, border-color 0.12s ease, transform 0.12s ease;
+  transition: background 0.12s var(--glide), border-color 0.12s var(--glide), transform 0.12s var(--glide);
 }
 .zone[data-side="left"] { left: 10px; top: 50%; margin-top: -46px; }
 .zone[data-side="right"] { right: 10px; top: 50%; margin-top: -46px; }

@@ -105,7 +105,7 @@ export function DictationHistory({
 
       {enabled && entries.length === 0 && <p className="mt-3 text-sm text-gray-500">Nothing dictated yet.</p>}
 
-      <ul className="mt-3 space-y-2">
+      <ul className="mt-3 space-y-2 fade-in-soft">
         {entries.map((entry) => (
           <li key={entry.id} className="p-3 border rounded-lg bg-gray-50">
             <div className="flex items-center gap-2 text-xs text-gray-500 mb-1">

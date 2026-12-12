@@ -19,11 +19,10 @@ export function SummaryLanguageSettings() {
     <div className="settings-card relative">
       <div className="flex items-center gap-2 mb-2">
         <Globe size={18} className="text-gray-500" />
-        <h3 className="text-lg font-semibold text-gray-900">Summary Language</h3>
+        <h3 className="text-base font-semibold text-gray-900">Notes language</h3>
       </div>
       <p className="text-sm text-gray-600 mb-4">
-        Pin one language as the default for new meetings. Unpinned languages remain as
-        quick-switch options in the summary generator. Auto uses the dominant transcript language.
+        Pin one language as the default for new calls. Auto uses the language most of the call was in.
       </p>
 
       <div className="flex flex-wrap items-center gap-2">

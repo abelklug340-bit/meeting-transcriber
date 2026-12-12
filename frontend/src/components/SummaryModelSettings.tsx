@@ -126,8 +126,8 @@ export function SummaryModelSettings({ refetchTrigger }: SummaryModelSettingsPro
       <div className="settings-card">
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-lg font-semibold text-gray-900 mb-2">Auto Summary</h3>
-            <p className="text-sm text-gray-600">Auto Generating summary after meeting completion(Stopping)</p>
+            <h3 className="text-base font-semibold text-gray-900 mb-1">Write notes automatically</h3>
+            <p className="text-sm text-gray-600">When a call recording stops, the notes are written without being asked.</p>
           </div>
           <Switch checked={isAutoSummary} onCheckedChange={toggleIsAutoSummary} />
         </div>
@@ -136,9 +136,9 @@ export function SummaryModelSettings({ refetchTrigger }: SummaryModelSettingsPro
       <SummaryLanguageSettings />
 
       <div className="settings-card">
-        <h3 className="text-lg font-semibold mb-4">Summary Model Configuration</h3>
+        <h3 className="text-base font-semibold text-gray-900 mb-1">Notes model</h3>
         <p className="text-sm text-gray-600 mb-6">
-          Configure the AI model used for generating meeting summaries.
+          The AI model that writes your call notes. A local model is free and private; an online one is sharper but sends the transcript to that provider.
         </p>
 
         <ModelSettingsModal

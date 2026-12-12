@@ -16,7 +16,7 @@ export function AppearanceSettings() {
 
   return (
     <div className="settings-card">
-      <h3 className="text-lg font-semibold text-gray-900 mb-1">Appearance</h3>
+      <h3 className="text-base font-semibold text-gray-900 mb-1">Appearance</h3>
       <p className="text-sm text-gray-600 mb-4">Light or dark, for the app and the live meeting window.</p>
       <div role="radiogroup" aria-label="Appearance" className="grid grid-cols-3 gap-3 max-w-xl">
         {OPTIONS.map(({ id, label, icon: Icon }) => {

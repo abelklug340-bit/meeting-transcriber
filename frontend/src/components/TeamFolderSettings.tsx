@@ -53,7 +53,7 @@ export function TeamFolderSettings() {
 
   return (
     <div className="settings-card">
-      <h3 className="text-lg font-semibold text-gray-900 mb-2">Team folder</h3>
+      <h3 className="text-base font-semibold text-gray-900 mb-1">Team folder</h3>
       <p className="text-sm text-gray-600 mb-4">
         Finished calls are copied here as a notes file, with one row per call in your call log.
         Pick a folder your team shares, such as one synced by Google Drive.

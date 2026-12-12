@@ -211,10 +211,25 @@ fn begin(app: &AppHandle) -> Option<Listening> {
     overlay::show_pill(app, "listening", "Listening");
     let settings = crate::hotkeys::settings();
     if settings.chimes {
-        play(&sound::chime(settings.chime_style, true));
+        // The sound plays alongside: nothing waits for it. Audio is kept from
+        // the moment the sound has ended, so the sound itself is never transcribed.
+        let chime = sound::chime(settings.chime_style, true);
+        let chime_ms = chime.len() as u64 * 1000 / sound::CHIME_RATE as u64;
+        let (started_tx, started_rx) = mpsc::channel::<()>();
+        play_alongside(chime, Some(started_tx));
+        let arm_later = armed.clone();
+        let spawned = std::thread::Builder::new().name("spoken-arm".into()).spawn(move || {
+            // If the speaker never starts, still begin listening.
+            let _ = started_rx.recv_timeout(Duration::from_millis(250));
+            std::thread::sleep(Duration::from_millis(chime_ms + CHIME_TAIL_MS));
+            arm_later.store(true, Ordering::SeqCst);
+        });
+        if spawned.is_err() {
+            armed.store(true, Ordering::SeqCst);
+        }
+    } else {
+        armed.store(true, Ordering::SeqCst);
     }
-    // Only keep audio from after the chime, so the chime is never transcribed.
-    armed.store(true, Ordering::SeqCst);
     let meter = Arc::new(AtomicBool::new(true));
     start_meter(app.clone(), Arc::downgrade(&buffer), rate, meter.clone());
     let early = start_early(Arc::downgrade(&buffer), rate);
@@ -314,7 +329,7 @@ fn finish(app: &AppHandle, session: Listening) {
         Ok(()) => {
             overlay::flash_pill(app, "done", "", 650);
             if settings.chimes {
-                play(&sound::chime(settings.chime_style, false));
+                play_alongside(sound::chime(settings.chime_style, false), None);
             }
         }
         Err(error) => {
@@ -421,22 +436,49 @@ fn paste(text: &str) -> Result<(), String> {
     // turn the paste into a different shortcut.
     let waited = Instant::now();
     while spoken_input::keys_down() > 0 && waited.elapsed() < Duration::from_millis(800) {
-        std::thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(10));
     }
 
     let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-    let previous = clipboard.get_text().ok();
+    // What the user had copied. If an earlier paste has not put it back yet,
+    // that earlier copy is the real one, not our own dictated text.
+    let turn = PASTE_TURN.fetch_add(1, Ordering::SeqCst) + 1;
+    let previous = match CLIPBOARD_TO_RESTORE.lock() {
+        Ok(mut waiting) => waiting.take().or_else(|| clipboard.get_text().ok()),
+        Err(_) => clipboard.get_text().ok(),
+    };
     // A trailing space keeps one dictation from running into the next.
     clipboard.set_text(format!("{text} ")).map_err(|e| e.to_string())?;
-    std::thread::sleep(Duration::from_millis(60));
+    std::thread::sleep(Duration::from_millis(PASTE_SETTLE_MS));
     spoken_input::send_paste()?;
     if let Some(previous) = previous {
-        // Give the other application time to read the clipboard first.
-        std::thread::sleep(Duration::from_millis(350));
-        let _ = clipboard.set_text(previous);
+        if let Ok(mut waiting) = CLIPBOARD_TO_RESTORE.lock() {
+            *waiting = Some(previous);
+        }
+        // Put the clipboard back in the background, after the other
+        // application has had time to read it. Nothing waits for this.
+        let _ = std::thread::Builder::new().name("spoken-clipboard".into()).spawn(move || {
+            std::thread::sleep(Duration::from_millis(CLIPBOARD_RESTORE_MS));
+            if PASTE_TURN.load(Ordering::SeqCst) != turn {
+                return; // a newer paste now owns the clipboard
+            }
+            let previous = CLIPBOARD_TO_RESTORE.lock().ok().and_then(|mut waiting| waiting.take());
+            if let (Some(previous), Ok(mut clipboard)) = (previous, arboard::Clipboard::new()) {
+                let _ = clipboard.set_text(previous);
+            }
+        });
     }
     Ok(())
 }
+
+/// How long the clipboard holds the dictated text before Ctrl+V is sent.
+const PASTE_SETTLE_MS: u64 = 30;
+/// How long the other application gets to read the clipboard before it is put back.
+const CLIPBOARD_RESTORE_MS: u64 = 400;
+/// Extra time after the start sound before audio is kept, for speaker delay.
+const CHIME_TAIL_MS: u64 = 40;
+static PASTE_TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static CLIPBOARD_TO_RESTORE: Mutex<Option<String>> = Mutex::new(None);
 
 fn push_frames(buffer: &Mutex<Vec<f32>>, channels: usize, limit: usize, samples: impl Iterator<Item = f32>) {
     let Ok(mut buffer) = buffer.lock() else { return };
@@ -515,12 +557,25 @@ fn open_microphone(buffer: Arc<Mutex<Vec<f32>>>, armed: Arc<AtomicBool>) -> Resu
 
 /// Play a short sound on the default output and wait for it to finish.
 fn play(sound_48k: &[f32]) {
-    if let Err(error) = try_play(sound_48k) {
+    if let Err(error) = try_play(sound_48k, None) {
         log::warn!("Could not play the chime: {}", error);
     }
 }
 
-fn try_play(sound_48k: &[f32]) -> Result<(), String> {
+/// Play a sound without making the caller wait. `started` hears when the
+/// speaker has begun playing it.
+fn play_alongside(sound_48k: Vec<f32>, started: Option<mpsc::Sender<()>>) {
+    let spawned = std::thread::Builder::new().name("spoken-chime".into()).spawn(move || {
+        if let Err(error) = try_play(&sound_48k, started) {
+            log::warn!("Could not play the chime: {}", error);
+        }
+    });
+    if let Err(error) = spawned {
+        log::warn!("Could not start the chime thread: {}", error);
+    }
+}
+
+fn try_play(sound_48k: &[f32], started: Option<mpsc::Sender<()>>) -> Result<(), String> {
     let device = cpal::default_host().default_output_device().ok_or("No speaker found")?;
     let config = device.default_output_config().map_err(|e| e.to_string())?;
     let channels = config.channels().max(1) as usize;
@@ -576,6 +631,9 @@ fn try_play(sound_48k: &[f32]) -> Result<(), String> {
     }
     .map_err(|e| e.to_string())?;
     stream.play().map_err(|e| e.to_string())?;
+    if let Some(started) = started {
+        let _ = started.send(());
+    }
     std::thread::sleep(Duration::from_millis(millis + 90));
     Ok(())
 }

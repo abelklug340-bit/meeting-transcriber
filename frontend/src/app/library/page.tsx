@@ -135,7 +135,7 @@ export default function LibraryPage() {
   const deleteTarget = entries.find((entry) => entry.id === deleteId);
 
   return (
-    <div className="h-screen overflow-y-auto custom-scrollbar">
+    <div className="h-screen overflow-y-auto custom-scrollbar fade-in-soft">
       <div className="mx-auto w-full max-w-5xl px-8 py-8">
         <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Library</h1>
         <p className="mt-1 text-sm text-gray-600">
@@ -221,7 +221,7 @@ export default function LibraryPage() {
         )}
 
         <TooltipProvider delayDuration={400}>
-          <ul className="mt-3 space-y-2 pb-10">
+          <ul className="mt-3 space-y-2 pb-10 fade-in-soft">
             {visible.map((entry) => {
               const match = query.trim() ? hits?.get(entry.id) : undefined;
               const details = [formatCallDate(entry.created_at), formatCallLength(entry.duration_seconds)]
