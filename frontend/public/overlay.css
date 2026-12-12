@@ -36,11 +36,11 @@ body {
    lights up and rings ripple off it. Each state only sets the colours below. */
 .capsule {
   --level: 0;
-  --tint: #1a1650;   /* colour of the glass body */
-  --core: 0.34;      /* how solid the middle is; glass is clearest there */
-  --edge: 0.62;      /* how solid the body is next to the rim */
-  --rim: #a99bff;    /* rim colour on the shaded side */
-  --glow: #8b5cf6;   /* light pooled inside the bottom edge */
+  --tint: #0c0a2c;   /* the deep middle of the glass */
+  --core: 0.88;      /* how dark that middle is */
+  --edge: 0.85;      /* how strong the colour at the rim is */
+  --rim: #7f8cff;    /* rim colour on the lit side */
+  --glow: #a06bff;   /* rim colour and pooled light on the far side */
   --halo: 0 0 12px rgba(124, 108, 255, 0.45);
   position: relative;
   box-sizing: border-box;
@@ -59,13 +59,12 @@ body {
 }
 
 .orb { display: block; flex: none; width: 100%; height: 100%; overflow: visible; }
-.orb stop { transition: stop-color 0.25s var(--glide), stop-opacity 0.25s var(--glide); }
-.orb .body-core { stop-color: var(--tint); stop-opacity: var(--core); }
-.orb .body-edge { stop-color: var(--tint); stop-opacity: var(--edge); }
-.orb .body-rim { stop-color: var(--rim); stop-opacity: 0.72; }
-.orb .pool { stop-color: var(--glow); }
-.orb .rim-mid { stop-color: var(--rim); }
-.orb .rim-end { stop-color: var(--glow); }
+.orb stop { transition: stop-color 0.25s var(--glide); }
+.orb .wash-a { stop-color: var(--rim); }
+.orb .wash-b { stop-color: var(--glow); }
+.orb .wash { opacity: var(--edge); transition: opacity 0.25s var(--glide); }
+.orb .deep { fill: var(--tint); opacity: var(--core); transition: fill 0.25s var(--glide), opacity 0.25s var(--glide); }
+.orb .pool { stroke: var(--glow); opacity: 0.9; transition: stroke 0.25s var(--glide); }
 
 /* The orb sits near its edge of the screen, with room for the rings. */
 body.side-right { justify-content: flex-end; padding-right: 16px; }
@@ -79,11 +78,11 @@ body { box-sizing: border-box; }
 
 /* Idle: a small clear bead, out of the way until the key is held. */
 .capsule.idle {
-  --tint: #1c2a66;
-  --core: 0.10;
-  --edge: 0.26;
-  --rim: #e4ebff;
-  --glow: #a9c0ff;
+  --tint: #0e1640;
+  --core: 0.30;
+  --edge: 0.22;
+  --rim: #e6edff;
+  --glow: #b4c6ff;
   --halo: 0 0 0 rgba(0, 0, 0, 0);
   width: 24px;
   height: 24px;
@@ -106,21 +105,21 @@ body { box-sizing: border-box; }
    (--level is set from overlay.js, 0 to 1). */
 .capsule.listening,
 .capsule.preview {
-  --tint: #1d3fe0;
-  --core: 0.30;
-  --edge: 0.70;
-  --rim: #6fb0ff;
-  --glow: #b08cff;
+  --tint: #0a1a86;
+  --core: 0.80;
+  --edge: 1;
+  --rim: #3f93ff;
+  --glow: #a57cff;
   --halo: 0 0 18px rgba(64, 132, 255, 0.80);
   transform: scale(calc(1 + 0.07 * var(--level)));
 }
 /* Pasted: green glass around a tick. */
 .capsule.done {
-  --tint: #06483a;
-  --core: 0.42;
-  --edge: 0.72;
-  --rim: #5eeab5;
-  --glow: #34d399;
+  --tint: #032a22;
+  --core: 0.82;
+  --edge: 0.95;
+  --rim: #2fd6a0;
+  --glow: #7af3c8;
   --halo: 0 0 14px rgba(16, 185, 129, 0.55);
 }
 
@@ -148,7 +147,7 @@ body { box-sizing: border-box; }
   position: absolute;
   inset: -1px;
   border-radius: 50%;
-  border: 1px solid #7aa8ff;
+  border: 0.75px solid #8fb4ff;
   opacity: 0;
   pointer-events: none;
 }
@@ -217,11 +216,11 @@ body { box-sizing: border-box; }
 
 /* Something went wrong: an amber orb, and the indicator widens to say what. */
 .capsule.error {
-  --tint: #5a2a06;
-  --core: 0.45;
-  --edge: 0.75;
-  --rim: #ffc46b;
-  --glow: #f59e0b;
+  --tint: #2b1403;
+  --core: 0.80;
+  --edge: 1;
+  --rim: #ffab3d;
+  --glow: #ffd98f;
   overflow: hidden;
   gap: 10px;
   width: auto;
