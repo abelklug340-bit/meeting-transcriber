@@ -44,11 +44,11 @@ body {
   height: 38px;
   border-radius: 50%;
   background:
-    radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0) 40%),
-    radial-gradient(circle at 62% 82%, rgba(99, 102, 241, 0.40), rgba(99, 102, 241, 0) 62%),
-    linear-gradient(160deg, #1d2040, #0a0b18);
-  border: 1px solid rgba(165, 180, 252, 0.32);
-  box-shadow: 0 4px 14px rgba(0, 0, 10, 0.45), inset 0 -3px 8px rgba(0, 0, 20, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.18);
+    radial-gradient(ellipse 46% 30% at 34% 20%, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0) 100%),
+    radial-gradient(circle at 70% 80%, rgba(139, 92, 246, 0.60), rgba(139, 92, 246, 0) 55%),
+    radial-gradient(circle, rgba(10, 12, 36, 0.90) 48%, rgba(46, 40, 122, 0.92) 100%);
+  border: 1px solid rgba(196, 181, 253, 0.70);
+  box-shadow: 0 4px 14px rgba(0, 0, 10, 0.45), 0 0 10px rgba(99, 102, 241, 0.35), inset 0 0 8px rgba(139, 92, 246, 0.55);
   transition: width 0.2s var(--glide), height 0.2s var(--glide), opacity 0.18s var(--glide), box-shadow 0.25s var(--glide),
     border-color 0.25s var(--glide);
   animation: in-right 0.16s ease-out both;
@@ -68,13 +68,12 @@ body { box-sizing: border-box; }
 .capsule.idle {
   width: 22px;
   height: 22px;
-  opacity: 0.6;
+  opacity: 0.7;
   background:
-    radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 42%),
-    radial-gradient(circle at 60% 80%, rgba(96, 165, 250, 0.45), rgba(96, 165, 250, 0) 65%),
-    rgba(40, 50, 96, 0.55);
-  border-color: rgba(191, 219, 254, 0.45);
-  box-shadow: 0 2px 6px rgba(0, 0, 10, 0.30), inset 0 -2px 5px rgba(0, 0, 30, 0.35);
+    radial-gradient(ellipse 46% 30% at 34% 20%, rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0) 100%),
+    radial-gradient(circle, rgba(16, 22, 56, 0.30) 50%, rgba(170, 190, 255, 0.34) 100%);
+  border-color: rgba(226, 232, 255, 0.75);
+  box-shadow: 0 2px 6px rgba(0, 0, 10, 0.30), inset 0 0 5px rgba(200, 215, 255, 0.50);
 }
 .side-left .capsule { animation-name: in-left; }
 .side-bottom .capsule { animation-name: in-bottom; }
@@ -93,19 +92,39 @@ body { box-sizing: border-box; }
 .capsule.listening,
 .capsule.preview {
   background:
-    radial-gradient(circle at 34% 24%, rgba(255, 255, 255, 0.70), rgba(255, 255, 255, 0) 36%),
-    radial-gradient(circle at 50% 55%, #4f8dff 0%, #3b6cf6 45%, #4338ca 80%, #312e81 100%);
-  border-color: rgba(191, 219, 254, 0.85);
-  box-shadow: 0 0 16px rgba(59, 130, 246, 0.70), 0 0 4px rgba(147, 197, 253, 0.9), inset 0 -4px 9px rgba(30, 27, 110, 0.55);
+    radial-gradient(ellipse 46% 30% at 34% 20%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 100%),
+    radial-gradient(circle at 72% 82%, rgba(167, 139, 250, 0.95), rgba(167, 139, 250, 0) 52%),
+    radial-gradient(circle, #14269a 28%, #2f6bff 84%, #8cc8ff 100%);
+  border-color: rgba(165, 210, 255, 0.95);
+  box-shadow: 0 0 18px rgba(59, 130, 246, 0.80), 0 0 5px rgba(147, 197, 253, 0.9), inset 0 0 10px rgba(125, 180, 255, 0.90);
 }
 /* Pasted: the orb turns green around a tick. */
 .capsule.done {
   background:
-    radial-gradient(circle at 32% 22%, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0) 40%),
-    radial-gradient(circle at 55% 70%, #14705a 0%, #0c3f3a 55%, #082425 100%);
-  border-color: rgba(52, 211, 153, 0.85);
-  box-shadow: 0 0 14px rgba(16, 185, 129, 0.50), inset 0 -4px 9px rgba(0, 20, 20, 0.5);
+    radial-gradient(ellipse 46% 30% at 34% 20%, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0) 100%),
+    radial-gradient(circle, rgba(6, 40, 36, 0.92) 42%, #0f7a5e 88%, #34d399 100%);
+  border-color: rgba(110, 231, 183, 0.90);
+  box-shadow: 0 0 14px rgba(16, 185, 129, 0.55), inset 0 0 9px rgba(52, 211, 153, 0.60);
 }
+/* A soft reflection under the orb, as if it sat on glass. */
+.capsule.listening::before,
+.capsule.preview::before,
+.capsule.working::before,
+.capsule.done::before {
+  content: "";
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  bottom: -10px;
+  height: 3px;
+  border-radius: 50%;
+  background: #6d8dff;
+  filter: blur(3px);
+  opacity: 0.75;
+  pointer-events: none;
+}
+.capsule.working::before { background: #8b7bff; opacity: 0.6; }
+.capsule.done::before { background: #34d399; opacity: 0.6; }
 
 .icon {
   flex: none;
@@ -125,7 +144,7 @@ body { box-sizing: border-box; }
   position: absolute;
   inset: -1px;
   border-radius: 50%;
-  border: 1.25px solid #60a5fa;
+  border: 1px solid #7aa8ff;
   opacity: 0;
   pointer-events: none;
 }
@@ -185,10 +204,10 @@ body { box-sizing: border-box; }
   height: 28px;
   border-radius: 50%;
   background:
-    radial-gradient(circle at 34% 24%, rgba(255, 255, 255, 0.60), rgba(255, 255, 255, 0) 38%),
-    radial-gradient(circle at 50% 60%, #f6a43a 0%, #c2601a 60%, #6b3410 100%);
-  border: 1px solid rgba(253, 224, 171, 0.8);
-  box-shadow: 0 0 12px rgba(245, 158, 11, 0.55), inset 0 -3px 7px rgba(80, 30, 0, 0.5);
+    radial-gradient(ellipse 46% 30% at 34% 20%, rgba(255, 255, 255, 0.50), rgba(255, 255, 255, 0) 100%),
+    radial-gradient(circle, rgba(48, 22, 6, 0.92) 36%, #b8641a 86%, #fbbf24 100%);
+  border: 1px solid rgba(253, 224, 171, 0.85);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.55), inset 0 0 7px rgba(251, 191, 36, 0.60);
 }
 
 .message {
