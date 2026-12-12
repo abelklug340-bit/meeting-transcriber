@@ -57,7 +57,7 @@ names	Marcus fixed the printer but the scanner still doesn't work	Marcus fixed t
 names	I talked to Priya and Dev about the Denver trip	I talked to Priya and Dev about the Denver trip.
 names	the package from Lisbon arrived on Monday	The package from Lisbon arrived on Monday.
 keep	I'm going to be late tomorrow the car is in the shop	I'm going to be late tomorrow the car is in the shop.
-keep	the kids have soccer at five and then dinner is at seven thirty	The kids have soccer at five and then dinner is at seven thirty.
+keep	the kids have soccer at five and then dinner is at seven thirty	The kids have soccer at five and then dinner is at 7:30.
 keep	I had had enough by then	I had had enough by then.
 keep	I think that that plan is the right one	I think that that plan is the right one.
 keep	no no that is not what I meant	No no that is not what I meant.
@@ -80,3 +80,21 @@ multi	the door was open. nobody was inside. I locked it	The door was open. Nobod
 multi	um the first draft is done. can you review it tonight	The first draft is done. Can you review it tonight?
 multi	we lost power at noon. it came back at two. everything is fine now	We lost power at noon. It came back at two. Everything is fine now.
 multi	thanks for the update. I will call them tomorrow. do you have the number	Thanks for the update. I will call them tomorrow. Do you have the number?
+# Text shaped like the speech model really writes it: full stops at hesitations,
+# commas before afterthoughts, times in words, and " | " where a dictation was
+# transcribed in separate pieces. From a real test of invented passages.
+model	We need four chairs. No five chairs for the meeting room.	We need five chairs for the meeting room.
+model	Book the room for Thursday. No wait. Friday.	Book the room for Friday.
+model	Yesterday I bought a ladder, a six foot ladder.	Yesterday I bought a six foot ladder.
+model	My flight lands at four thirty and the hotel is an hour away.	My flight lands at 4:30 and the hotel is an hour away.
+model	Bring milk, eggs, And bread	Bring milk, eggs, and bread.
+model	I called the supplier this morning and they | Said the shipment is delayed until Friday.	I called the supplier this morning and they said the shipment is delayed until Friday.
+model	I'm sending the paperwork on Monday. | And I told them I'd call on Wednesday. | To check in.	I'm sending the paperwork on Monday and I told them I'd call on Wednesday to check in.
+model	The order is for twenty boxes. No thirty boxes.	The order is for thirty boxes.
+model	Send it to Priya. Sorry. Marcus.	Send it to Marcus.
+model	She adopted a dog, a small brown dog.	She adopted a small brown dog.
+model	The train leaves at seven forty five from platform 2.	The train leaves at 7:45 from platform 2.
+model	Lunch is at twelve thirty.	Lunch is at 12:30.
+model	We walked to the park, | But it started to rain.	We walked to the park, but it started to rain.
+model	He fixed the printer. | Because the office needed it today.	He fixed the printer because the office needed it today.
+model	I think the | The second quote is better.	I think the second quote is better.

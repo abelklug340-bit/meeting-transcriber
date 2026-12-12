@@ -24,8 +24,25 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 
 
+NUMBERS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+    "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+}
+
+
 def words(text: str) -> list[str]:
-    return re.findall(r"[^\W_]+", text.lower())
+    """Words in lower case. A time counts the same in words or digits:
+    "four thirty", "4 30" and "4:30" are all 4 and 30; "forty five" is 45."""
+    out: list[str] = []
+    for word in re.findall(r"[^\W_]+", text.replace(" | ", " ").lower()):
+        value = NUMBERS.get(word, int(word) if word.isdigit() else None)
+        if value is None:
+            out.append(word)
+        elif out and out[-1].isdigit() and int(out[-1]) in (20, 30, 40, 50) and 0 < value < 10 and word in NUMBERS:
+            out[-1] = str(int(out[-1]) + value)
+        else:
+            out.append(str(value))
+    return out
 
 
 def load_cases(path: Path) -> list[tuple[str, str, str]]:

@@ -301,7 +301,7 @@ fn finish(app: &AppHandle, session: Listening) {
     };
     let text = text.map(|last| {
         parts.push(last);
-        parts.iter().map(|p| p.trim()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ")
+        spoken_input::text::join_pieces(&parts, &crate::hotkeys::settings().vocabulary)
     });
     let text = match text {
         Ok(text) => text.trim().to_string(),

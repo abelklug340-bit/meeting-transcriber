@@ -332,9 +332,12 @@ fn merge_corrections(text: &str) -> String {
                     // The words being replaced, the marker and the replacement share a sentence.
                     let first_before = m.saturating_sub(4);
                     let last_after = (after + 2).min(spans.len() - 1);
-                    if !(m - 1..after).all(soft) {
+                    // The speech model often puts a full stop at a hesitation: "four chairs. No five chairs".
+                    let loose = |i: usize| text[spans[i].1..spans[i + 1].0].chars().all(|c| c.is_whitespace() || c == ',' || c == '.');
+                    if !(m - 1..after).all(loose) {
                         continue;
                     }
+                    let crossed = !(m - 1..after).all(soft);
                     // An anchor: a telling word right after the marker that was also said just before it.
                     for k in (0..=last_after - after).rev() {
                         let word = lower[after + k].as_str();
@@ -344,7 +347,12 @@ fn merge_corrections(text: &str) -> String {
                         let Some(a) = (first_before..m).rev().find(|&i| lower[i] == word) else { continue };
                         // "no" and "actually" are ordinary words, so they only count as a
                         // correction in the tight shape "two options no three options".
-                        if !strong && (a != m - 1 || k == 0 || a < k || lower[a - k..a] == lower[after..after + k]) {
+                        if (!strong || crossed) && (a != m - 1 || k == 0 || a < k || lower[a - k..a] == lower[after..after + k]) {
+                            continue;
+                        }
+                        // Across a full stop, "No" may simply open the next sentence, so only a
+                        // number replaced by a number counts: "four chairs. No five chairs".
+                        if !strong && crossed && !(k == 1 && is_number(&lower[a - 1]) && is_number(&lower[after])) {
                             continue;
                         }
                         if a >= k && a - k >= first_before.min(a) && (a - k..m - 1).all(soft) && a - k < m {
@@ -358,6 +366,11 @@ fn merge_corrections(text: &str) -> String {
                             before_word.chars().next().is_some_and(test) && after_word.chars().next().is_some_and(test)
                         };
                         let starts_sentence = sentence_starts(&text).contains(&spans[m - 1].0);
+                        // Across a full stop the replacement has to stand alone: "Thursday. No wait. Friday."
+                        let alone = after + 1 == spans.len() || text[spans[after].1..spans[after + 1].0].contains(|c: char| ".?!".contains(c));
+                        if (crossed && !alone) || after_word == "I" {
+                            continue;
+                        }
                         if both(|c| c.is_ascii_digit()) || (both(char::is_uppercase) && !starts_sentence && before_word != "I") {
                             cut = Some((m - 1, after));
                             break 'search;
@@ -367,9 +380,27 @@ fn merge_corrections(text: &str) -> String {
             }
         }
         let Some((from, to)) = cut else { break };
-        text = format!("{}{}", &text[..spans[from].0], &text[spans[to].0..]);
+        // A replacement the model capitalised as a new sentence goes back to how the replaced word was written.
+        let was_lower = text[spans[from].0..].chars().next().is_some_and(char::is_lowercase);
+        let mut rest = text[spans[to].0..].to_string();
+        if was_lower && lower[to] != "i" && !lower[to].starts_with("i'") {
+            if let Some(first) = rest.chars().next() {
+                rest.replace_range(..first.len_utf8(), &first.to_lowercase().to_string());
+            }
+        }
+        text = format!("{}{}", &text[..spans[from].0], rest);
     }
     text
+}
+
+const NUMBER_WORDS: [&str; 28] = [
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen",
+    "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty",
+    "seventy", "eighty", "ninety", "hundred",
+];
+
+fn is_number(word: &str) -> bool {
+    NUMBER_WORDS.contains(&word) || word.chars().all(|c| c.is_ascii_digit())
 }
 
 const ARTICLES: [&str; 3] = ["a", "an", "the"];
@@ -379,6 +410,32 @@ const ARTICLES: [&str; 3] = ["a", "an", "the"];
 /// a fragment that is nothing but an article, describing words and a noun the
 /// sentence just used.
 fn merge_afterthoughts(text: &str) -> String {
+    let mut text = merge_stop_afterthoughts(text);
+    // "a ladder, a six foot ladder." is the same thing with a comma. Try each
+    // comma as a full stop and keep the result only when the fragment merged.
+    let mut from = 0;
+    while let Some(found) = text[from..].find(", ") {
+        let at = from + found;
+        from = at + 2;
+        let next = &text[at + 2..];
+        let article = next.split(' ').next().unwrap_or("");
+        let end = next.find(|c: char| ".?!,".contains(c)).unwrap_or(next.len());
+        let closes = next[end..].chars().next().map_or(true, |c| c == '.');
+        if !ARTICLES.contains(&article) || !closes || !(3..=5).contains(&next[..end].split(' ').count()) {
+            continue;
+        }
+        let mut tried = format!("{}. ", &text[..at]);
+        push_capitalised(&mut tried, next);
+        let merged = merge_stop_afterthoughts(&tried);
+        if merged != tried {
+            text = merged;
+            from = 0;
+        }
+    }
+    text
+}
+
+fn merge_stop_afterthoughts(text: &str) -> String {
     let mut text = text.to_string();
     for _ in 0..8 {
         let spans = word_spans(&text);
@@ -499,7 +556,100 @@ pub fn spoken_punctuation(text: &str) -> String {
             capital = true;
         }
     }
-    result.trim().to_string()
+    lower_after_commas(result.trim())
+}
+
+const HOURS: [&str; 12] = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const MINUTE_TENS: [(&str, u8); 6] = [("ten", 10), ("fifteen", 15), ("twenty", 20), ("thirty", 30), ("forty", 40), ("fifty", 50)];
+
+/// "at four thirty" is a time the speech model wrote in words: "at 4:30".
+/// Same guard as for digits: only after a time word and before what clearly
+/// follows a time.
+fn spoken_times(text: &str) -> String {
+    let spans = word_spans(text);
+    let lower = lower_words(text);
+    let mut edits = Vec::new();
+    for k in 0..spans.len().saturating_sub(2) {
+        let Some(hour) = HOURS.iter().position(|h| *h == lower[k + 1]) else { continue };
+        let Some(&(_, tens)) = MINUTE_TENS.iter().find(|(word, _)| *word == lower[k + 2]) else { continue };
+        if !TIME_WORDS.contains(&lower[k].as_str()) || !(k + 1..k + 2).all(|i| text[spans[i].1..spans[i + 1].0] == *" ") {
+            continue;
+        }
+        // "forty five": a unit after twenty, thirty, forty or fifty.
+        let unit = lower.get(k + 3).and_then(|w| HOURS[..9].iter().position(|u| u == w)).filter(|_| {
+            tens >= 20 && text[spans[k + 2].1..spans[k + 3].0] == *" "
+        });
+        let last = if unit.is_some() { k + 3 } else { k + 2 };
+        let follows = last + 1 == spans.len()
+            || AFTER_TIME.contains(&lower[last + 1].as_str())
+            || text[spans[last].1..spans[last + 1].0].contains(|c: char| ".,?!".contains(c));
+        if follows {
+            let minutes = tens + unit.map_or(0, |u| u as u8 + 1);
+            edits.push((spans[k + 1].0, spans[last].1, format!("{}:{:02}", hour + 1, minutes)));
+        }
+    }
+    let mut out = text.to_string();
+    for (start, end, time) in edits.into_iter().rev() {
+        out.replace_range(start..end, &time);
+    }
+    out
+}
+
+/// Words that carry a sentence on. Capitalised straight after a comma they
+/// are the speech model's mistake: "eggs, And bread".
+const JOINERS: [&str; 7] = ["and", "but", "or", "because", "which", "with", "to"];
+
+fn lower_after_commas(text: &str) -> String {
+    let mut out = text.to_string();
+    for (start, end) in word_spans(text) {
+        let word = &text[start..end];
+        if start >= 2 && &text[start - 2..start] == ", " && JOINERS.contains(&word.to_lowercase().as_str()) && word != word.to_lowercase() {
+            out.replace_range(start..end, &word.to_lowercase());
+        }
+    }
+    out
+}
+
+/// Words common enough that a capital on one mid-sentence is never a name.
+const COMMON_WORDS: &[&str] = &[
+    "the", "a", "an", "is", "are", "was", "were", "be", "been", "they", "we", "he", "she", "it", "you", "this", "that",
+    "these", "those", "have", "has", "had", "will", "would", "can", "could", "should", "do", "does", "did", "not", "in",
+    "on", "at", "of", "for", "from", "by", "about", "as", "if", "when", "then", "so", "there", "here", "what", "who",
+    "how", "why", "where", "my", "your", "our", "their", "his", "her", "its", "me", "him", "them", "us", "said", "says",
+    "went", "go", "going", "get", "got", "make", "made", "take", "took", "see", "saw", "know", "think", "want", "need",
+    "like", "just", "also", "very", "really", "some", "any", "all", "more", "told", "asked", "called", "sent", "gave",
+    "came", "left", "before", "after",
+];
+
+/// Joins the pieces of one dictation that were transcribed separately. The
+/// speech model treats each piece as a whole sentence, so a join can carry a
+/// full stop and a capital the speaker never meant: "on Monday. And I told
+/// them" and "they Said". `names` are words that keep their capital.
+pub fn join_pieces(pieces: &[String], names: &[String]) -> String {
+    let mut out = String::new();
+    for piece in pieces.iter().map(|p| p.trim()).filter(|p| !p.is_empty()) {
+        if out.is_empty() {
+            out.push_str(piece);
+            continue;
+        }
+        let first: String = piece.chars().take_while(|c| c.is_alphanumeric() || *c == '\'').collect();
+        let lower = first.to_lowercase();
+        let word_count = piece.split_whitespace().count();
+        let carries_on = JOINERS.contains(&lower.as_str()) && (lower != "to" || word_count <= 4);
+        if carries_on && out.ends_with('.') && !out.ends_with("..") {
+            out.pop();
+        }
+        let open = !out.ends_with(|c: char| ".?!".contains(c));
+        let is_name = lower == "i" || lower.starts_with("i'") || names.iter().any(|n| n.split_whitespace().next() == Some(first.as_str()));
+        out.push(' ');
+        if open && !is_name && (carries_on || COMMON_WORDS.contains(&lower.as_str())) {
+            out.push_str(&lower);
+            out.push_str(&piece[first.len()..]);
+        } else {
+            out.push_str(piece);
+        }
+    }
+    out
 }
 
 /// The writing styles dictation can use. "standard" leaves the text alone.
@@ -698,6 +848,8 @@ pub fn add_punctuation(text: &str) -> String {
     }
     out.push_str(&text[last..]);
 
+    let mut out = lower_after_commas(&spoken_times(&out));
+
     // "at 4 30" is a time: "at 4:30".
     let spans = word_spans(&out);
     let lower = lower_words(&out);
@@ -772,6 +924,36 @@ pub fn rewrite_keeps_words(original: &str, rewrite: &str) -> Result<(), String> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn handles_text_shaped_like_the_speech_model_writes_it() {
+        assert_eq!(tidy("We need four chairs. No five chairs for the meeting room."), "We need five chairs for the meeting room.");
+        assert_eq!(tidy("Book the room for Thursday. No wait. Friday."), "Book the room for Friday.");
+        assert_eq!(tidy("Yesterday I bought a ladder, a six foot ladder."), "Yesterday I bought a six foot ladder.");
+        assert_eq!(add_punctuation("My flight lands at four thirty and the hotel is an hour away."), "My flight lands at 4:30 and the hotel is an hour away.");
+        assert_eq!(add_punctuation("We open at seven forty five on weekdays."), "We open at 7:45 on weekdays.");
+        assert_eq!(add_punctuation("Bring milk, eggs, And bread"), "Bring milk, eggs, and bread.");
+        for kept in [
+            "We ordered four chairs. No one told the warehouse.",
+            "Call him on Thursday. Sorry. Things are busy this week.",
+            "Did they send four chairs? No five chairs came.",
+            "I packed a ladder, a drill and a level.",
+            "She looked at four thirty houses in a week.",
+        ] {
+            assert_eq!(add_punctuation(&tidy(kept)), kept);
+        }
+    }
+
+    #[test]
+    fn joins_pieces_without_false_sentence_breaks() {
+        let pieces = |list: &[&str]| list.iter().map(|p| p.to_string()).collect::<Vec<_>>();
+        assert_eq!(join_pieces(&pieces(&["I'm sending the paperwork on Monday.", "And I told them I'd call on Wednesday.", "To check in."]), &[]),
+            "I'm sending the paperwork on Monday and I told them I'd call on Wednesday to check in.");
+        assert_eq!(join_pieces(&pieces(&["I called the supplier and they", "Said the shipment is delayed."]), &[]), "I called the supplier and they said the shipment is delayed.");
+        assert_eq!(join_pieces(&pieces(&["Then I spoke to", "Marcus about the lease."]), &[]), "Then I spoke to Marcus about the lease.");
+        assert_eq!(join_pieces(&pieces(&["We met on Monday.", "The contract is signed."]), &[]), "We met on Monday. The contract is signed.");
+        assert_eq!(join_pieces(&pieces(&["Is it ready?", "And when can we ship?"]), &[]), "Is it ready? And when can we ship?");
+    }
+
     #[test]
     fn corrections_keep_the_last_version_and_never_ordinary_words() {
         assert_eq!(tidy("we need four chairs no five chairs"), "We need five chairs");
