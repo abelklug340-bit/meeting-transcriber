@@ -31,30 +31,43 @@ body {
   box-shadow: 0 4px 14px rgba(0, 0, 10, 0.40);
 }
 
-/* The dictation indicator: a glass orb. Idle it is a small see-through
-   bead; while the key is held it grows and rings ripple off it. */
+/* The dictation indicator: a clear glass orb, drawn by the SVG in
+   overlay.html. Idle it is a small bead; while the key is held it grows,
+   lights up and rings ripple off it. Each state only sets the colours below. */
 .capsule {
   --level: 0;
+  --tint: #1a1650;   /* colour of the glass body */
+  --core: 0.34;      /* how solid the middle is; glass is clearest there */
+  --edge: 0.62;      /* how solid the body is next to the rim */
+  --rim: #a99bff;    /* rim colour on the shaded side */
+  --glow: #8b5cf6;   /* light pooled inside the bottom edge */
+  --halo: 0 0 12px rgba(124, 108, 255, 0.45);
   position: relative;
   box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
+  border: 0;
   border-radius: 50%;
-  background:
-    radial-gradient(ellipse 46% 30% at 34% 20%, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0) 100%),
-    radial-gradient(circle at 70% 80%, rgba(139, 92, 246, 0.60), rgba(139, 92, 246, 0) 55%),
-    radial-gradient(circle, rgba(10, 12, 36, 0.90) 48%, rgba(46, 40, 122, 0.92) 100%);
-  border: 1px solid rgba(196, 181, 253, 0.70);
-  box-shadow: 0 4px 14px rgba(0, 0, 10, 0.45), 0 0 10px rgba(99, 102, 241, 0.35), inset 0 0 8px rgba(139, 92, 246, 0.55);
-  transition: width 0.2s var(--glide), height 0.2s var(--glide), opacity 0.18s var(--glide), box-shadow 0.25s var(--glide),
-    border-color 0.25s var(--glide);
+  background: none;
+  /* A hairline and a soft shadow keep clear glass visible on a white page. */
+  box-shadow: 0 0 0 0.5px rgba(12, 18, 60, 0.30), 0 3px 10px rgba(0, 0, 30, 0.38), var(--halo);
+  transition: width 0.2s var(--glide), height 0.2s var(--glide), opacity 0.18s var(--glide), box-shadow 0.25s var(--glide);
   animation: in-right 0.16s ease-out both;
 }
 
-/* The circle sits near its edge of the screen, with room for the rings. */
+.orb { display: block; flex: none; width: 100%; height: 100%; overflow: visible; }
+.orb stop { transition: stop-color 0.25s var(--glide), stop-opacity 0.25s var(--glide); }
+.orb .body-core { stop-color: var(--tint); stop-opacity: var(--core); }
+.orb .body-edge { stop-color: var(--tint); stop-opacity: var(--edge); }
+.orb .body-rim { stop-color: var(--rim); stop-opacity: 0.72; }
+.orb .pool { stop-color: var(--glow); }
+.orb .rim-mid { stop-color: var(--rim); }
+.orb .rim-end { stop-color: var(--glow); }
+
+/* The orb sits near its edge of the screen, with room for the rings. */
 body.side-right { justify-content: flex-end; padding-right: 16px; }
 body.side-left { justify-content: flex-start; padding-left: 16px; }
 body.side-bottom { align-items: flex-end; padding-bottom: 16px; }
@@ -64,16 +77,17 @@ body.idle.side-bottom { padding-bottom: 8px; }
 body.wide { justify-content: center; align-items: center; padding: 0; }
 body { box-sizing: border-box; }
 
-/* Idle: a small see-through circle, out of the way until the key is held. */
+/* Idle: a small clear bead, out of the way until the key is held. */
 .capsule.idle {
-  width: 22px;
-  height: 22px;
-  opacity: 0.7;
-  background:
-    radial-gradient(ellipse 46% 30% at 34% 20%, rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0) 100%),
-    radial-gradient(circle, rgba(16, 22, 56, 0.30) 50%, rgba(170, 190, 255, 0.34) 100%);
-  border-color: rgba(226, 232, 255, 0.75);
-  box-shadow: 0 2px 6px rgba(0, 0, 10, 0.30), inset 0 0 5px rgba(200, 215, 255, 0.50);
+  --tint: #1c2a66;
+  --core: 0.10;
+  --edge: 0.26;
+  --rim: #e4ebff;
+  --glow: #a9c0ff;
+  --halo: 0 0 0 rgba(0, 0, 0, 0);
+  width: 24px;
+  height: 24px;
+  opacity: 0.8;
 }
 .side-left .capsule { animation-name: in-left; }
 .side-bottom .capsule { animation-name: in-bottom; }
@@ -88,24 +102,28 @@ body { box-sizing: border-box; }
 @keyframes out-left { to { opacity: 0; transform: translateX(-18px); } }
 @keyframes out-bottom { to { opacity: 0; transform: translateY(16px); } }
 
-/* Listening: the orb lights up blue. */
+/* Listening: blue glass lit from inside, swelling a little with the voice
+   (--level is set from overlay.js, 0 to 1). */
 .capsule.listening,
 .capsule.preview {
-  background:
-    radial-gradient(ellipse 46% 30% at 34% 20%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 100%),
-    radial-gradient(circle at 72% 82%, rgba(167, 139, 250, 0.95), rgba(167, 139, 250, 0) 52%),
-    radial-gradient(circle, #14269a 28%, #2f6bff 84%, #8cc8ff 100%);
-  border-color: rgba(165, 210, 255, 0.95);
-  box-shadow: 0 0 18px rgba(59, 130, 246, 0.80), 0 0 5px rgba(147, 197, 253, 0.9), inset 0 0 10px rgba(125, 180, 255, 0.90);
+  --tint: #1d3fe0;
+  --core: 0.30;
+  --edge: 0.70;
+  --rim: #6fb0ff;
+  --glow: #b08cff;
+  --halo: 0 0 18px rgba(64, 132, 255, 0.80);
+  transform: scale(calc(1 + 0.07 * var(--level)));
 }
-/* Pasted: the orb turns green around a tick. */
+/* Pasted: green glass around a tick. */
 .capsule.done {
-  background:
-    radial-gradient(ellipse 46% 30% at 34% 20%, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0) 100%),
-    radial-gradient(circle, rgba(6, 40, 36, 0.92) 42%, #0f7a5e 88%, #34d399 100%);
-  border-color: rgba(110, 231, 183, 0.90);
-  box-shadow: 0 0 14px rgba(16, 185, 129, 0.55), inset 0 0 9px rgba(52, 211, 153, 0.60);
+  --tint: #06483a;
+  --core: 0.42;
+  --edge: 0.72;
+  --rim: #5eeab5;
+  --glow: #34d399;
+  --halo: 0 0 14px rgba(16, 185, 129, 0.55);
 }
+
 /* A soft reflection under the orb, as if it sat on glass. */
 .capsule.listening::before,
 .capsule.preview::before,
@@ -118,27 +136,13 @@ body { box-sizing: border-box; }
   bottom: -10px;
   height: 3px;
   border-radius: 50%;
-  background: #6d8dff;
+  background: var(--rim);
   filter: blur(3px);
-  opacity: 0.75;
+  opacity: 0.7;
   pointer-events: none;
 }
-.capsule.working::before { background: #8b7bff; opacity: 0.6; }
-.capsule.done::before { background: #34d399; opacity: 0.6; }
 
-.icon {
-  flex: none;
-  display: none;
-  align-items: center;
-  justify-content: center;
-}
-
-/* Listening: the circle swells a little with the voice (--level is set from
-   overlay.js, 0 to 1) and three rings ripple off it, further when louder. */
-.capsule.listening,
-.capsule.preview {
-  transform: scale(calc(1 + 0.07 * var(--level)));
-}
+/* Three rings ripple off the orb, further and brighter when louder. */
 .wave {
   display: none;
   position: absolute;
@@ -158,7 +162,7 @@ body { box-sizing: border-box; }
 
 @keyframes ripple {
   from { transform: scale(1); opacity: calc(0.12 + 0.6 * var(--level)); }
-  to { transform: scale(calc(1.22 + 0.3 * var(--level))); opacity: 0; }
+  to { transform: scale(calc(1.22 + 0.26 * var(--level))); opacity: 0; }
 }
 
 /* Transcribing: an arc circling the rim. */
@@ -168,7 +172,7 @@ body { box-sizing: border-box; }
   inset: -1px;
   border-radius: 50%;
   border: 2px solid transparent;
-  border-top-color: #818cf8;
+  border-top-color: #b3a6ff;
   border-right-color: rgba(96, 165, 250, 0.9);
   filter: drop-shadow(0 0 3px rgba(129, 140, 248, 0.9));
   animation: spin 0.9s linear infinite;
@@ -178,36 +182,30 @@ body { box-sizing: border-box; }
   to { transform: rotate(360deg); }
 }
 
-/* Done: a tick. */
-.capsule.done .icon,
-.capsule.error .icon { display: flex; }
+/* Done: a tick over the orb. */
+.icon {
+  display: none;
+  position: absolute;
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+}
+.capsule.done .icon { display: flex; }
 .icon s {
   display: block;
-  width: 6px;
-  height: 12px;
-  margin-top: -3px;
-  border: solid #34f5b0;
+  width: 7px;
+  height: 14px;
+  margin-top: -4px;
+  border: solid #3ff7b6;
   border-width: 0 2.5px 2.5px 0;
-  filter: drop-shadow(0 0 3px rgba(52, 245, 176, 0.6));
   border-radius: 1px;
   transform: rotate(45deg);
+  filter: drop-shadow(0 0 3px rgba(52, 245, 176, 0.7));
   animation: pop 0.18s ease-out both;
 }
 
 @keyframes pop {
   from { opacity: 0; transform: rotate(45deg) scale(0.5); }
-}
-
-.icon u {
-  display: block;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background:
-    radial-gradient(ellipse 46% 30% at 34% 20%, rgba(255, 255, 255, 0.50), rgba(255, 255, 255, 0) 100%),
-    radial-gradient(circle, rgba(48, 22, 6, 0.92) 36%, #b8641a 86%, #fbbf24 100%);
-  border: 1px solid rgba(253, 224, 171, 0.85);
-  box-shadow: 0 0 12px rgba(245, 158, 11, 0.55), inset 0 0 7px rgba(251, 191, 36, 0.60);
 }
 
 .message {
@@ -217,20 +215,26 @@ body { box-sizing: border-box; }
   line-height: 1.3;
 }
 
-/* Something went wrong: the capsule widens to say what. */
+/* Something went wrong: an amber orb, and the indicator widens to say what. */
 .capsule.error {
+  --tint: #5a2a06;
+  --core: 0.45;
+  --edge: 0.75;
+  --rim: #ffc46b;
+  --glow: #f59e0b;
   overflow: hidden;
-  background: linear-gradient(160deg, rgba(20, 21, 32, 0.95), rgba(9, 10, 16, 0.95));
-  box-shadow: 0 4px 14px rgba(0, 0, 10, 0.45);
   gap: 10px;
   width: auto;
   max-width: 316px;
   height: auto;
   min-height: 56px;
-  padding: 10px 18px 10px 14px;
+  padding: 10px 18px 10px 12px;
+  border: 1px solid rgba(251, 191, 36, 0.5);
   border-radius: 28px;
-  border-color: rgba(251, 191, 36, 0.5);
+  background: linear-gradient(160deg, rgba(20, 21, 32, 0.95), rgba(9, 10, 16, 0.95));
+  box-shadow: 0 4px 14px rgba(0, 0, 10, 0.45);
 }
+.capsule.error .orb { width: 30px; height: 30px; filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.6)); }
 .capsule.error .message { display: block; }
 
 .prompt {

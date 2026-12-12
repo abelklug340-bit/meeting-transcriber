@@ -7,11 +7,11 @@ use std::time::Duration;
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 const LABEL: &str = "overlay";
-/// The circle is 38 across; the window is larger so the rings rippling off it fit.
-const CAPSULE_SIZE: (f64, f64) = (80.0, 80.0);
+/// The orb is 44 across; the window is larger so the rings rippling off it fit.
+const CAPSULE_SIZE: (f64, f64) = (92.0, 92.0);
 /// Idle, the window is barely larger than the dot, so it blocks almost nothing
 /// underneath while still being something to grab.
-const IDLE_SIZE: (f64, f64) = (38.0, 38.0);
+const IDLE_SIZE: (f64, f64) = (40.0, 40.0);
 /// Longest a drag may last before the screen-wide drop layer is taken down regardless.
 const DRAG_LIMIT: Duration = Duration::from_secs(20);
 /// Wide enough for a sentence, used when something went wrong.

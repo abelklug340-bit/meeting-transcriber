@@ -8,7 +8,7 @@
   var promptText = document.getElementById('prompt-text');
   var never = document.getElementById('prompt-never');
 
-  var ICONS = { done: '<s></s>', error: '<u></u>' };
+  var ICONS = { done: '<s></s>' };
   var kindNow = '';
   var previewTimer = null;
   var smooth = 0;
