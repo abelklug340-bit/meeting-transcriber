@@ -98,3 +98,6 @@ model	Lunch is at twelve thirty.	Lunch is at 12:30.
 model	We walked to the park, | But it started to rain.	We walked to the park, but it started to rain.
 model	He fixed the printer. | Because the office needed it today.	He fixed the printer because the office needed it today.
 model	I think the | The second quote is better.	I think the second quote is better.
+model	They wanted to know what happens if one. | One of them can't work.	They wanted to know what happens if one of them can't work.
+model	Please send the invoice to the. | The accounts team by Friday.	Please send the invoice to the accounts team by Friday.
+model	We can ship it when your. | Your warehouse is ready.	We can ship it when your warehouse is ready.

@@ -621,6 +621,12 @@ const COMMON_WORDS: &[&str] = &[
     "came", "left", "before", "after",
 ];
 
+/// A word after one of these cannot be the end of a sentence.
+const UNFINISHED: [&str; 22] = [
+    "if", "of", "the", "a", "an", "to", "and", "or", "but", "when", "that", "because", "with", "for", "my", "your",
+    "our", "their", "his", "her", "in", "on",
+];
+
 /// Joins the pieces of one dictation that were transcribed separately. The
 /// speech model treats each piece as a whole sentence, so a join can carry a
 /// full stop and a capital the speaker never meant: "on Monday. And I told
@@ -634,6 +640,23 @@ pub fn join_pieces(pieces: &[String], names: &[String]) -> String {
         }
         let first: String = piece.chars().take_while(|c| c.is_alphanumeric() || *c == '\'').collect();
         let lower = first.to_lowercase();
+        // "what happens if one." + "One of them can't work": a word said again after a
+        // hesitation, which the model closed as a sentence. Only when the words before
+        // it leave the sentence plainly unfinished ("if one"), so that "we went there."
+        // + "There was no one in." keeps its full stop and both words.
+        let before = lower_words(&out);
+        let repeated = out.ends_with('.')
+            && !out.ends_with("..")
+            && before.len() >= 2
+            && before[before.len() - 1] == lower
+            && UNFINISHED.contains(&before[before.len() - 2].as_str())
+            && !KEEP_DOUBLED.contains(&lower.as_str())
+            && !lower.chars().all(|c| c.is_ascii_digit());
+        if repeated {
+            out.pop();
+            out.push_str(&piece[first.len()..]);
+            continue;
+        }
         let word_count = piece.split_whitespace().count();
         let carries_on = JOINERS.contains(&lower.as_str()) && (lower != "to" || word_count <= 4);
         if carries_on && out.ends_with('.') && !out.ends_with("..") {
@@ -946,6 +969,10 @@ mod tests {
     #[test]
     fn joins_pieces_without_false_sentence_breaks() {
         let pieces = |list: &[&str]| list.iter().map(|p| p.to_string()).collect::<Vec<_>>();
+        assert_eq!(join_pieces(&pieces(&["They wanted to know what happens if one.", "One of them can't work."]), &[]),
+            "They wanted to know what happens if one of them can't work.");
+        assert_eq!(join_pieces(&pieces(&["Yesterday we went there.", "There was no one in."]), &[]), "Yesterday we went there. There was no one in.");
+        assert_eq!(join_pieces(&pieces(&["I told him that.", "That was a mistake."]), &[]), "I told him that. That was a mistake.");
         assert_eq!(join_pieces(&pieces(&["I'm sending the paperwork on Monday.", "And I told them I'd call on Wednesday.", "To check in."]), &[]),
             "I'm sending the paperwork on Monday and I told them I'd call on Wednesday to check in.");
         assert_eq!(join_pieces(&pieces(&["I called the supplier and they", "Said the shipment is delayed."]), &[]), "I called the supplier and they said the shipment is delayed.");
