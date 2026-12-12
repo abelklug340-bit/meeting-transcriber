@@ -199,7 +199,6 @@ export function ImportAudioDialog({
   const handleCancel = async () => {
     if (isProcessing) {
       await cancelImport();
-      toast.info('Import cancelled');
     }
     onOpenChange(false);
   };

@@ -290,7 +290,7 @@ export default function RootLayout({
         </AnalyticsProvider>
 
         <RecordingConsentDialog />
-        <Toaster position="bottom-center" richColors closeButton />
+        <Toaster position="top-right" offset={16} visibleToasts={2} toastOptions={{ duration: 3500, className: 'spoken-toast' }} />
       </body>
     </html>
   )

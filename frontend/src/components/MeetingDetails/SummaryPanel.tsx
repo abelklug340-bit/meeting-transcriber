@@ -159,9 +159,6 @@ export function SummaryPanel({
             setSummaryLang(saved.language);
             setSummaryLangStorage(saved.storage);
             if (saved.storage === 'local_fallback') {
-              toast.info('Summary language saved on this device', {
-                description: 'This meeting has no recording folder, so the preference cannot be written to meeting metadata.',
-              });
             }
             if (request.language) {
               addRecent(request.language);
@@ -283,11 +280,12 @@ export function SummaryPanel({
       </div>
 
       {isSummaryLoading ? (
-        <div className="flex items-center justify-center flex-1">
-          <div className="text-center">
-            <div className="inline-block animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500 mb-4"></div>
-            <p className="text-gray-600">Generating AI Summary...</p>
-          </div>
+        <div className="flex-1 space-y-3 p-6" aria-busy="true">
+          <p className="text-sm text-gray-600">Writing the notes…</p>
+          <div className="skeleton h-6 w-1/3" />
+          {[90, 76, 84, 62, 88, 70].map((width, index) => (
+            <div key={index} className="skeleton h-4" style={{ width: `${width}%` }} />
+          ))}
         </div>
       ) : !hasSummary ? (
         <EmptyStateSummary

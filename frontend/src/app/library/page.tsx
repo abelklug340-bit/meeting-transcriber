@@ -124,7 +124,6 @@ export default function LibraryPage() {
   const deleteCall = async (id: string) => {
     try {
       await invoke('api_delete_meeting', { meetingId: id });
-      toast.success('Call deleted');
       await refetchMeetings();
       await reload();
     } catch (err) {
@@ -189,11 +188,19 @@ export default function LibraryPage() {
 
         <p className="mt-4 text-xs text-gray-500" aria-live="polite">
           {isLoading
-            ? 'Loading calls...'
+            ? ' '
             : isSearching
               ? 'Searching...'
               : `${visible.length} of ${entries.length} ${entries.length === 1 ? 'call' : 'calls'}`}
         </p>
+
+        {isLoading && entries.length === 0 && (
+          <div className="mt-4 space-y-3" aria-busy="true">
+            {[0, 1, 2, 3].map((row) => (
+              <div key={row} className="skeleton h-16 w-full" />
+            ))}
+          </div>
+        )}
 
         {error && (
           <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">

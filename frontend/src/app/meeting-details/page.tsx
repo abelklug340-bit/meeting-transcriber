@@ -6,7 +6,6 @@ import PageContent from "./page-content";
 import { useRouter, useSearchParams } from "next/navigation";
 import Analytics from "@/lib/analytics";
 import { invoke } from "@tauri-apps/api/core";
-import { LoaderIcon } from "lucide-react";
 import { useConfig } from "@/contexts/ConfigContext";
 import { usePaginatedTranscripts } from "@/hooks/usePaginatedTranscripts";
 import { parseSummaryContent } from "@/lib/summary-content";
@@ -270,9 +269,7 @@ function MeetingDetailsContent() {
 
   // Show loading spinner while initial data loads
   if (isLoading || !meetingDetails || meetingDetails.id !== meetingId) {
-    return <div className="flex items-center justify-center h-screen">
-      <LoaderIcon className="animate-spin size-6 " />
-    </div>;
+    return <CallSkeleton />;
   }
 
   return <PageContent
@@ -299,12 +296,29 @@ function MeetingDetailsContent() {
   />;
 }
 
+function CallSkeleton() {
+  return (
+    <div className="flex h-screen gap-6 p-8" aria-busy="true" aria-label="Opening the call">
+      <div className="flex-1 space-y-3">
+        <div className="skeleton h-7 w-1/2" />
+        {[92, 78, 86, 64, 90, 72, 81].map((width, index) => (
+          <div key={index} className="skeleton h-4" style={{ width: `${width}%` }} />
+        ))}
+      </div>
+      <div className="flex-1 space-y-3">
+        <div className="skeleton h-7 w-1/3" />
+        {[88, 70, 94, 60, 76].map((width, index) => (
+          <div key={index} className="skeleton h-4" style={{ width: `${width}%` }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function MeetingDetails() {
   return (
     <Suspense fallback={
-      <div className="flex items-center justify-center h-screen">
-        <LoaderIcon className="animate-spin size-6" />
-      </div>
+      <CallSkeleton />
     }>
       <MeetingDetailsContent />
     </Suspense>

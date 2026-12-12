@@ -236,7 +236,6 @@ export function RetranscribeDialog({
         await invoke('cancel_retranscription_command');
         setIsProcessing(false);
         setProgress(null);
-        toast.info('Retranscription cancelled');
       } catch (err) {
         console.error('Failed to cancel retranscription:', err);
       }
