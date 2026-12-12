@@ -1,0 +1,28 @@
+name: Build - iPhone (compile check)
+
+# Only checks that the iPhone app compiles, for the simulator and unsigned.
+# Runs when the test-ios branch is pushed, or when started by hand.
+on:
+  push:
+    branches:
+      - test-ios
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build for the simulator
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project SpOken.xcodeproj -scheme SpOken \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug CODE_SIGNING_ALLOWED=NO build | tail -n 60

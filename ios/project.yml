@@ -1,0 +1,31 @@
+# Generates SpOken.xcodeproj with XcodeGen:  xcodegen generate
+name: SpOken
+options:
+  bundleIdPrefix: com.meetingdesk
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  SpOken:
+    type: application
+    platform: iOS
+    scheme: {}
+    sources:
+      - SpOken
+    info:
+      path: SpOken/Info.plist
+      properties:
+        CFBundleDisplayName: SpOken
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIBackgroundModes:
+          - audio
+        NSMicrophoneUsageDescription: SpOken records the meeting through the microphone when you tap record.
+        NSSpeechRecognitionUsageDescription: SpOken turns your recordings into text on this iPhone.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.meetingdesk.spoken
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"

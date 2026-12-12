@@ -277,3 +277,11 @@ python3 -m unittest discover -s tests
   The fork locks them off.
 - The compressed Parakeet build may be less accurate than the full model
   behind the published benchmark numbers. Phase 0 measures what it actually does.
+
+## iPhone
+
+`ios/` holds a separate small iPhone app: record an in-person meeting,
+transcribe it on the phone, search, copy and share. It is written but has
+never been compiled or run. An iPhone cannot record calls or dictate into
+other apps with a held key, so it is not a copy of the desktop app. See
+`ios/README.md`.
