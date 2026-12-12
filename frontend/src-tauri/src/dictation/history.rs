@@ -20,6 +20,23 @@ pub struct Entry {
     pub text: String,
     /// False when the paste failed and the text was only left on the clipboard.
     pub pasted: bool,
+    /// How long it took, when it was measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timing: Option<Timing>,
+}
+
+/// Where the time went for one dictation, in milliseconds.
+#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Timing {
+    /// How long the speaker talked.
+    pub speech_ms: u32,
+    /// From letting go of the key to the text being pasted.
+    pub wait_ms: u32,
+    /// Of that wait, the part spent recognising speech.
+    pub transcribe_ms: u32,
+    /// Of that wait, the part spent on the AI rewrite, when it is on.
+    pub rewrite_ms: u32,
 }
 
 /// Newest first.
@@ -51,14 +68,14 @@ pub fn init(app: &AppHandle) {
     }
 }
 
-pub fn add(app: &AppHandle, text: &str, pasted: bool) {
+pub fn add(app: &AppHandle, text: &str, pasted: bool, timing: Timing) {
     if !crate::hotkeys::settings().dictation_history {
         return;
     }
     let Ok(mut entries) = ENTRIES.lock() else { return };
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     let id = entries.first().map_or(now, |newest| now.max(newest.id + 1));
-    entries.insert(0, Entry { id, text: text.to_string(), pasted });
+    entries.insert(0, Entry { id, text: text.to_string(), pasted, timing: Some(timing) });
     entries.truncate(LIMIT);
     persist(app, &entries);
 }

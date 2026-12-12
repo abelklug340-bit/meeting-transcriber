@@ -271,6 +271,28 @@ pub fn split_at_quiet(samples: &[f32], rate: u32, max_s: f32, search_s: f32) -> 
     pieces
 }
 
+/// How many samples to keep so that silence after the last word is dropped.
+/// Keeps 0.25 s after the last loud moment. Audio with no clear speech is
+/// kept whole, so quiet talkers are never cut.
+pub fn trim_trailing_quiet(samples: &[f32], rate: u32) -> usize {
+    let frame = (rate as usize / 50).max(1); // 20 ms
+    let levels: Vec<f32> = samples
+        .chunks_exact(frame)
+        .map(|chunk| (chunk.iter().map(|s| s * s).sum::<f32>() / frame as f32).sqrt())
+        .collect();
+    if levels.is_empty() {
+        return samples.len();
+    }
+    let mut sorted = levels.clone();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let loud = sorted[sorted.len() * 9 / 10];
+    let quiet = (loud * 0.15).max(0.002);
+    match levels.iter().rposition(|level| *level >= quiet) {
+        Some(last) => (((last + 1) * frame) + rate as usize / 4).min(samples.len()),
+        None => samples.len(),
+    }
+}
+
 /// Where speech that is still being recorded can be cut so the first part is
 /// transcribed while the speaker carries on. Returns a sample index in the
 /// middle of the latest real pause (at least 0.3 s of quiet) that comes after
@@ -448,6 +470,19 @@ mod tests {
             }));
         }
         out
+    }
+
+    #[test]
+    fn trailing_quiet_is_dropped_but_speech_is_kept() {
+        let audio = talk(&[(2.0, true), (3.0, false)]);
+        let kept = trim_trailing_quiet(&audio, 16_000) as f32 / 16_000.0;
+        assert!((2.2..=2.3).contains(&kept), "kept {kept}");
+        // Nothing to trim when the speaker talks to the end.
+        let audio = talk(&[(0.5, false), (2.0, true)]);
+        assert_eq!(trim_trailing_quiet(&audio, 16_000), audio.len());
+        // Silence only: kept whole.
+        let audio = talk(&[(1.0, false)]);
+        assert_eq!(trim_trailing_quiet(&audio, 16_000), audio.len());
     }
 
     #[test]

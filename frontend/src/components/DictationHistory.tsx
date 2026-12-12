@@ -6,10 +6,26 @@ import { listen } from "@tauri-apps/api/event"
 import { toast } from "sonner"
 import { Correction, findCorrections, vocabularyLine } from "@/lib/corrections"
 
+interface Timing {
+  speechMs: number
+  waitMs: number
+  transcribeMs: number
+  rewriteMs: number
+}
+
 interface Entry {
   id: number
   text: string
   pasted: boolean
+  timing?: Timing | null
+}
+
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`
+
+/** "0.9 s wait for 12.0 s of speech", so slow dictations can be seen and explained. */
+function took(timing: Timing): string {
+  const rewrite = timing.rewriteMs > 0 ? `, ${seconds(timing.rewriteMs)} of it rewriting` : ""
+  return `${seconds(timing.waitMs)} wait for ${seconds(timing.speechMs)} of speech${rewrite}`
 }
 
 const buttonClass =
@@ -110,6 +126,7 @@ export function DictationHistory({
           <li key={entry.id} className="p-3 border rounded-lg bg-gray-50">
             <div className="flex items-center gap-2 text-xs text-gray-500 mb-1">
               <span>{when(entry.id)}</span>
+              {entry.timing && <span title="From letting go of the key to the text being pasted">{took(entry.timing)}</span>}
               {!entry.pasted && <span className="text-amber-700">Not pasted</span>}
             </div>
             {editing === entry.id ? (

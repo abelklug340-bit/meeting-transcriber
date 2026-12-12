@@ -18,6 +18,10 @@ const DRAG_LIMIT: Duration = Duration::from_secs(20);
 const CAPSULE_FLAT_SIZE: (f64, f64) = (104.0, 60.0);
 /// Wide enough for a sentence, used when something went wrong.
 const MESSAGE_SIZE: (f64, f64) = (340.0, 84.0);
+/// The capsule with room beside it for the words recognised so far. The
+/// window is see-through and ignores the mouse, so the spare room costs nothing.
+const WORDS_SIZE: (f64, f64) = (340.0, 104.0);
+const WORDS_FLAT_SIZE: (f64, f64) = (340.0, 104.0);
 const PROMPT_SIZE: (f64, f64) = (400.0, 150.0);
 /// How long the slide-out animation in overlay.css takes, plus a little.
 const SLIDE_OUT_MS: u64 = 180;
@@ -105,6 +109,8 @@ pub fn show_pill(app: &AppHandle, kind: &str, text: &str) -> u64 {
         let size = match (kind, side.as_str()) {
             ("idle", _) => IDLE_SIZE,
             ("error", _) => MESSAGE_SIZE,
+            ("listening" | "working", "bottom") => WORDS_FLAT_SIZE,
+            ("listening" | "working", _) => WORDS_SIZE,
             (_, "bottom") => CAPSULE_FLAT_SIZE,
             _ => CAPSULE_SIZE,
         };
@@ -120,6 +126,16 @@ pub fn show_pill(app: &AppHandle, kind: &str, text: &str) -> u64 {
         let _ = window.show();
     }
     generation
+}
+
+/// The words recognised so far, shown beside the capsule while dictating.
+pub fn words(app: &AppHandle, text: &str) {
+    if let Some(window) = app.get_webview_window(LABEL) {
+        let _ = window.eval(&format!(
+            "window.spokenOverlay && window.spokenOverlay.words && window.spokenOverlay.words({})",
+            js_string(text)
+        ));
+    }
 }
 
 /// How loud the voice is right now, from 0 to 1. Moves the capsule's bars.

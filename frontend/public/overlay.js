@@ -2,6 +2,7 @@
 // "call detected" prompt. The app calls window.spokenOverlay from Rust.
 (function () {
   var pill = document.getElementById('pill');
+  var words = document.getElementById('words');
   var pillIcon = document.getElementById('pill-icon');
   var pillText = document.getElementById('pill-text');
   var prompt = document.getElementById('prompt');
@@ -149,6 +150,8 @@
       } else {
         pill.style.animation = 'none';
       }
+      // Words stay while the rest is transcribed, and go with everything else.
+      if (kind !== 'working' || kindNow !== 'listening') { words.hidden = true; words.textContent = ''; }
       kindNow = kind;
       pillIcon.innerHTML = ICONS[kind] || '';
       pillText.textContent = text || '';
@@ -161,6 +164,18 @@
         }, 70);
       }
     },
+    // The words recognised so far. Only the newest few fit, so older ones drop off.
+    words: function (text) {
+      if (kindNow !== 'listening' && kindNow !== 'working') return;
+      var shown = String(text || '').trim();
+      if (shown.length > 44) {
+        shown = shown.slice(shown.length - 44);
+        var space = shown.indexOf(' ');
+        shown = '\u2026' + (space >= 0 ? shown.slice(space) : shown);
+      }
+      words.textContent = shown;
+      words.hidden = !shown;
+    },
     // How loud the voice is, 0 to 1. Sent about 15 times a second while listening.
     level: function (value) {
       if (kindNow === 'listening') setBars(value);
@@ -169,12 +184,14 @@
     out: function () {
       stopPreview();
       kindNow = '';
+      words.hidden = true;
       pill.style.animation = '';
       pill.classList.add('out');
     },
     prompt: function (source, canIgnore) {
       stopPreview();
       kindNow = '';
+      words.hidden = true;
       document.body.className = '';
       pill.hidden = true;
       promptText.textContent = source + ' is using your microphone. Record this call?';

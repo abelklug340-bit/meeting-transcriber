@@ -98,11 +98,11 @@ struct Early {
 }
 
 /// Cut for early transcription only after this much speech, at a pause.
-const EARLY_MIN_SECONDS: f32 = 5.0;
+const EARLY_MIN_SECONDS: f32 = 2.0;
 /// With no pause for this long, cut at the quietest moment anyway.
 const EARLY_MAX_SECONDS: f32 = 20.0;
 
-fn start_early(buffer: std::sync::Weak<Mutex<Vec<f32>>>, rate: u32) -> Early {
+fn start_early(app: AppHandle, buffer: std::sync::Weak<Mutex<Vec<f32>>>, rate: u32) -> Early {
     let parts = Arc::new(Mutex::new(Vec::new()));
     let covered = Arc::new(AtomicUsize::new(0));
     let stop = Arc::new(AtomicBool::new(false));
@@ -136,6 +136,10 @@ fn start_early(buffer: std::sync::Weak<Mutex<Vec<f32>>>, rate: u32) -> Early {
                     let Ok(mut parts) = thread_parts.lock() else { break };
                     parts.push(text);
                     thread_covered.store(from + length, Ordering::SeqCst);
+                    if !thread_stop.load(Ordering::SeqCst) {
+                        let so_far = parts.iter().map(|p| p.trim()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
+                        overlay::words(&app, &so_far);
+                    }
                 }
                 Err(error) => {
                     log::info!("Early dictation transcription stopped: {}", error);
@@ -242,7 +246,7 @@ fn begin(app: &AppHandle) -> Option<Listening> {
     }
     let meter = Arc::new(AtomicBool::new(true));
     start_meter(app.clone(), Arc::downgrade(&buffer), rate, meter.clone());
-    let early = start_early(Arc::downgrade(&buffer), rate);
+    let early = start_early(app.clone(), Arc::downgrade(&buffer), rate);
     Some(Listening { _stream: stream, buffer, rate, since: Instant::now(), meter, early })
 }
 
@@ -270,7 +274,9 @@ fn start_meter(app: AppHandle, buffer: std::sync::Weak<Mutex<Vec<f32>>>, rate: u
 }
 
 fn finish(app: &AppHandle, session: Listening) {
-    let Listening { _stream, buffer, rate, meter, mut early, .. } = session;
+    let Listening { _stream, buffer, rate, meter, mut early, since, .. } = session;
+    let released = Instant::now();
+    let mut timing = history::Timing { speech_ms: since.elapsed().as_millis() as u32, ..Default::default() };
     meter.store(false, Ordering::SeqCst);
     early.stop.store(true, Ordering::SeqCst);
     drop(_stream);
@@ -288,7 +294,9 @@ fn finish(app: &AppHandle, session: Listening) {
     let samples = buffer.lock().map(|mut b| std::mem::take(&mut *b)).unwrap_or_default();
     let mut parts = early.parts.lock().map(|mut p| std::mem::take(&mut *p)).unwrap_or_default();
     let covered = early.covered.load(Ordering::SeqCst).min(samples.len());
-    let rest = samples[covered..].to_vec();
+    // Silence after the last word is not worth the model's time.
+    let rest = &samples[covered..];
+    let rest = rest[..sound::trim_trailing_quiet(rest, rate)].to_vec();
     // A sliver after the last pause holds no words.
     let text = if !parts.is_empty() && (rest.len() as f32) < 0.3 * rate as f32 {
         Ok(String::new())
@@ -317,16 +325,19 @@ fn finish(app: &AppHandle, session: Listening) {
         return;
     }
 
+    timing.transcribe_ms = released.elapsed().as_millis() as u32;
     let settings = crate::hotkeys::settings();
     let mut text = crate::hotkeys::apply_vocabulary(&text);
     if settings.dictation_tidy {
         text = spoken_input::text::tidy(&text);
     }
     if settings.dictation_polish {
+        let rewrite_started = Instant::now();
         match tauri::async_runtime::block_on(polish(app, &text)) {
             Ok(polished) => text = crate::hotkeys::apply_vocabulary(&polished),
             Err(reason) => log::warn!("Dictation polish skipped: {}", reason),
         }
+        timing.rewrite_ms = rewrite_started.elapsed().as_millis() as u32;
     }
     if text.is_empty() {
         overlay::hide(app);
@@ -334,7 +345,12 @@ fn finish(app: &AppHandle, session: Listening) {
     }
 
     let pasted = paste(&text);
-    history::add(app, &text, pasted.is_ok());
+    timing.wait_ms = released.elapsed().as_millis() as u32;
+    log::info!(
+        "Dictation timing: {} ms of speech, {} ms wait ({} ms recognising, {} ms rewriting)",
+        timing.speech_ms, timing.wait_ms, timing.transcribe_ms, timing.rewrite_ms
+    );
+    history::add(app, &text, pasted.is_ok(), timing);
     match pasted {
         Ok(()) => {
             overlay::flash_pill(app, "done", "", 650);
