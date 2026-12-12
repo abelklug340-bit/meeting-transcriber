@@ -137,6 +137,19 @@ pub async fn generate_with_builtin(
     user_prompt: &str,
     cancellation_token: Option<&CancellationToken>,
 ) -> Result<String> {
+    generate_with_builtin_sampling(app_data_dir, model_name, system_prompt, user_prompt, cancellation_token, None).await
+}
+
+/// The same, with the model's usual sampling replaced when `sampling` is given.
+/// Dictation clean-up uses this to keep the model close to the speaker's words.
+pub async fn generate_with_builtin_sampling(
+    app_data_dir: &PathBuf,
+    model_name: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+    cancellation_token: Option<&CancellationToken>,
+    sampling: Option<models::SamplingParams>,
+) -> Result<String> {
     // Check cancellation at start
     if let Some(token) = cancellation_token {
         if token.is_cancelled() {
@@ -179,7 +192,7 @@ pub async fn generate_with_builtin(
     }
 
     // Prepare generation request with model-specific sampling parameters
-    let sampling = model_def.sampling.sanitize_for_llama_helper();
+    let sampling = sampling.unwrap_or_else(|| model_def.sampling.clone()).sanitize_for_llama_helper();
     let request = Request::Generate {
         prompt: formatted_prompt,
         max_tokens: Some(models::DEFAULT_MAX_TOKENS),

@@ -102,8 +102,11 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   silence after the last word is dropped, and Recent dictations shows how
   long each one took.
 - **Quality.** One choice in Settings, Dictation: Fast (compressed speech
-  model), Accurate (full-size model, 2.4 GB) or Most accurate (full-size model
-  plus a local AI rewrite). It downloads what it needs and switches when ready.
+  model), Accurate (full-size model, 2.4 GB) or Cleaned up (full-size model
+  plus a local AI pass that removes restarts and filler). That pass may only
+  remove words and fix punctuation: if it adds or swaps a word, the text is
+  pasted as recognised. Recent dictations keeps the text as spoken. It
+  downloads what it needs and switches when ready.
 - **Settings.** Six tabs: General, Dictation, Calls, Transcription, Notes and
   Advanced. Rarely used options sit under "More options" in each group.
 - **Dark mode.** Settings, General, Appearance: match the computer (the

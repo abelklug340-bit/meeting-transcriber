@@ -17,8 +17,8 @@ const TIERS: { id: Tier; label: string; detail: string; size: string; icon: type
   { id: "accurate", label: "Accurate", detail: "The full-size speech model. A little slower.", size: "2.4 GB", icon: Target, model: FULL_MODEL, rewrite: false },
   {
     id: "best",
-    label: "Most accurate",
-    detail: "Also rewrites slips and restarts with a local AI model. Adds a few seconds.",
+    label: "Cleaned up",
+    detail: "Also removes restarts and filler with a local AI model. It can only remove words, never add them. Adds a few seconds.",
     size: "3.4 GB",
     icon: Sparkles,
     model: FULL_MODEL,
@@ -35,7 +35,7 @@ function downloadProgress(models: ParakeetModelInfo[], name: string): number | n
   return typeof status === "object" && status !== null && "Downloading" in status ? status.Downloading.progress : null
 }
 
-/** One choice in place of a model list and a polish switch: Fast, Accurate or Most accurate. */
+/** One choice in place of a model list and a polish switch: Fast, Accurate or Cleaned up. */
 export function DictationQuality({
   rewriteOn,
   disabled,

@@ -23,6 +23,12 @@ pub struct Entry {
     /// How long it took, when it was measured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<Timing>,
+    /// What was recognised, when the AI clean-up changed it before pasting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<String>,
+    /// What the AI clean-up did: "used", or "skipped: " and the reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rewrite: Option<String>,
 }
 
 /// Where the time went for one dictation, in milliseconds.
@@ -68,14 +74,14 @@ pub fn init(app: &AppHandle) {
     }
 }
 
-pub fn add(app: &AppHandle, text: &str, pasted: bool, timing: Timing) {
+pub fn add(app: &AppHandle, text: &str, pasted: bool, timing: Timing, original: Option<String>, rewrite: Option<String>) {
     if !crate::hotkeys::settings().dictation_history {
         return;
     }
     let Ok(mut entries) = ENTRIES.lock() else { return };
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     let id = entries.first().map_or(now, |newest| now.max(newest.id + 1));
-    entries.insert(0, Entry { id, text: text.to_string(), pasted, timing: Some(timing) });
+    entries.insert(0, Entry { id, text: text.to_string(), pasted, timing: Some(timing), original, rewrite });
     entries.truncate(LIMIT);
     persist(app, &entries);
 }

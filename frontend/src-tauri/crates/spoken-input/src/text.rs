@@ -260,9 +260,59 @@ pub fn tidy(text: &str) -> String {
     result
 }
 
+/// Small joining words a rewrite may add when it stitches two fragments
+/// together. Pronouns are left out on purpose: "them" must never become "her".
+const JOINING_WORDS: [&str; 7] = ["a", "an", "the", "and", "to", "of", "that"];
+
+/// Checks that an AI rewrite of dictated text only removed or tidied words.
+/// Every word in `rewrite` must have been spoken (no more often than it was
+/// spoken), apart from a few joining words, and every number that was spoken
+/// must still be there. Punctuation and capitals are ignored.
+/// On failure, says which word broke the rule.
+pub fn rewrite_keeps_words(original: &str, rewrite: &str) -> Result<(), String> {
+    use std::collections::HashMap;
+    let spoken = lower_words(original);
+    let mut left: HashMap<&str, usize> = HashMap::new();
+    for word in &spoken {
+        *left.entry(word.as_str()).or_insert(0) += 1;
+    }
+    let written = lower_words(rewrite);
+    for word in &written {
+        match left.get_mut(word.as_str()) {
+            Some(count) if *count > 0 => *count -= 1,
+            _ if JOINING_WORDS.contains(&word.as_str()) => {}
+            _ => return Err(format!("it added \"{}\", which was not said", word)),
+        }
+    }
+    for word in &spoken {
+        if word.chars().any(|ch| ch.is_ascii_digit()) && !written.contains(word) {
+            return Err(format!("it dropped the number {}", word));
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rewrite_may_remove_and_tidy_but_never_add_or_swap() {
+        let said = "um so we met the met the buyers on tuesday and uh they asked for 3 quotes";
+        // Filler and a restart removed, punctuation and capitals fixed.
+        assert!(rewrite_keeps_words(said, "We met the buyers on Tuesday, and they asked for 3 quotes.").is_ok());
+        // Two fragments joined with a small joining word.
+        assert!(rewrite_keeps_words("I sent the form. signed copy", "I sent the signed copy of the form.").is_ok());
+        // A pronoun swapped.
+        assert!(rewrite_keeps_words("I sent them the form", "I sent her the form.").is_err());
+        // A phrase that was never said.
+        assert!(rewrite_keeps_words("I sent them the form", "I sent them the renewal form.").is_err());
+        // A word used more often than it was said.
+        assert!(rewrite_keeps_words("they asked for quotes", "They asked for quotes and quotes.").is_err());
+        // A number changed, and a number dropped.
+        assert!(rewrite_keeps_words(said, "We met the buyers on Tuesday and they asked for 4 quotes.").is_err());
+        assert!(rewrite_keeps_words(said, "We met the buyers on Tuesday and they asked for quotes.").is_err());
+    }
 
     #[test]
     fn spoken_openers_are_dropped_from_longer_sentences_only() {

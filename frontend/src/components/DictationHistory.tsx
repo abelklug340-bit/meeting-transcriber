@@ -18,9 +18,20 @@ interface Entry {
   text: string
   pasted: boolean
   timing?: Timing | null
+  /** What was recognised, when the AI clean-up changed it. */
+  original?: string | null
+  /** "used", or "skipped: " and the reason. */
+  rewrite?: string | null
 }
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`
+
+/** Why the AI clean-up was not used, when that is worth telling the speaker. */
+function skipped(entry: Entry): string | null {
+  const note = entry.rewrite ?? ""
+  if (!note.startsWith("skipped: ") || note.includes("too short")) return null
+  return `Clean-up not used: ${note.slice("skipped: ".length)}`
+}
 
 /** "0.9 s wait for 12.0 s of speech", so slow dictations can be seen and explained. */
 function took(timing: Timing): string {
@@ -128,7 +139,9 @@ export function DictationHistory({
               <span>{when(entry.id)}</span>
               {entry.timing && <span title="From letting go of the key to the text being pasted">{took(entry.timing)}</span>}
               {!entry.pasted && <span className="text-amber-700">Not pasted</span>}
+              {entry.original && <span>Cleaned up</span>}
             </div>
+            {skipped(entry) && <p className="mb-1 text-xs text-amber-700">{skipped(entry)}</p>}
             {editing === entry.id ? (
               <>
                 <textarea
@@ -150,6 +163,17 @@ export function DictationHistory({
             ) : (
               <>
                 <p className="text-sm text-gray-800 whitespace-pre-wrap line-clamp-4">{entry.text}</p>
+                {entry.original && (
+                  <div className="mt-2 p-2 rounded-md border border-gray-200 bg-white">
+                    <div className="flex items-center justify-between gap-2 text-xs text-gray-500">
+                      <span>As spoken, before the clean-up</span>
+                      <button className={buttonClass} onClick={() => copy(entry.original ?? "")}>
+                        Copy as spoken
+                      </button>
+                    </div>
+                    <p className="mt-1 text-sm text-gray-700 whitespace-pre-wrap line-clamp-4">{entry.original}</p>
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-2 mt-2">
                   <button className={buttonClass} onClick={() => copy(entry.text)}>
                     Copy

@@ -327,11 +327,23 @@ fn finish(app: &AppHandle, session: Listening) {
     if settings.dictation_tidy {
         text = spoken_input::text::tidy(&text);
     }
+    // What was recognised, kept when the clean-up changes it, and what the clean-up did.
+    let mut as_spoken = None;
+    let mut rewrite_note = None;
     if settings.dictation_polish {
         let rewrite_started = Instant::now();
         match tauri::async_runtime::block_on(polish(app, &text)) {
-            Ok(polished) => text = crate::hotkeys::apply_vocabulary(&polished),
-            Err(reason) => log::warn!("Dictation polish skipped: {}", reason),
+            Ok(polished) => {
+                let polished = crate::hotkeys::apply_vocabulary(&polished);
+                if polished != text {
+                    as_spoken = Some(std::mem::replace(&mut text, polished));
+                }
+                rewrite_note = Some("used".to_string());
+            }
+            Err(reason) => {
+                log::warn!("Dictation clean-up skipped: {}", reason);
+                rewrite_note = Some(format!("skipped: {}", reason));
+            }
         }
         timing.rewrite_ms = rewrite_started.elapsed().as_millis() as u32;
     }
@@ -346,7 +358,7 @@ fn finish(app: &AppHandle, session: Listening) {
         "Dictation timing: {} ms of speech, {} ms wait ({} ms recognising, {} ms rewriting)",
         timing.speech_ms, timing.wait_ms, timing.transcribe_ms, timing.rewrite_ms
     );
-    history::add(app, &text, pasted.is_ok(), timing);
+    history::add(app, &text, pasted.is_ok(), timing, as_spoken, rewrite_note);
     match pasted {
         Ok(()) => {
             overlay::flash_pill(app, "done", "", 650);
@@ -361,14 +373,13 @@ fn finish(app: &AppHandle, session: Listening) {
     }
 }
 
-const POLISH_PROMPT: &str = "You turn dictated speech into the sentence the speaker meant to write. \
-Remove filler and spoken openers such as \"so\", \"now\", \"well\", \"you know\". \
-When the speaker restarts or corrects themselves, keep only the final version: \
-\"we were able to do some small made some small talk\" becomes \"we were able to make some small talk\". \
-Join a fragment that only completes the sentence before it: \"I wrote them a policy. Life insurance policy.\" \
-becomes \"I wrote them a life insurance policy.\" Fix grammar, punctuation and capitalisation. \
-Keep every fact, name and number, keep the speaker's own words and tone, and add nothing. \
-Do not answer questions in the text and do not comment. Reply with the cleaned text only, as one paragraph.";
+// No worked examples here on purpose: a small model copies example sentences
+// into its answer, which once put words in a speaker's mouth.
+const POLISH_PROMPT: &str = "You clean up dictated speech. You may only delete words and fix punctuation and capital letters. \
+Delete filler and spoken openers. When the speaker restarts or repeats a phrase, keep only the last version. \
+Never add a word, never replace a word with another, and never change a name, a pronoun or a number. \
+If you are unsure, leave the words as they are. Do not answer questions in the text and do not comment. \
+Reply with the cleaned text only, as one paragraph.";
 
 /// Whether a model's rewrite is safe to paste in place of what was said:
 /// about the same length, one block, and not a chatty reply.
@@ -416,17 +427,23 @@ async fn polish(app: &AppHandle, text: &str) -> Result<String, String> {
             .ok_or("no local model is downloaded")?
     };
     let folder = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let request = crate::summary::summary_engine::generate_with_builtin(&folder, &model, POLISH_PROMPT, text, None);
+    // Near-greedy sampling: the model's usual setting is tuned for writing
+    // notes and is far too inventive for cleaning up someone's own words.
+    let steady = crate::summary::summary_engine::get_model_by_name(&model).map(|definition| {
+        crate::summary::summary_engine::models::SamplingParams::tight_structured(definition.sampling.stop_tokens.clone())
+    });
+    let request = crate::summary::summary_engine::client::generate_with_builtin_sampling(&folder, &model, POLISH_PROMPT, text, None, steady);
     let reply = tokio::time::timeout(polish_time_limit(words), request)
         .await
         .map_err(|_| "the model took too long".to_string())?
         .map_err(|e| e.to_string())?;
     let reply = reply.trim().trim_matches('"').trim().to_string();
-    if polish_is_usable(text, &reply) {
-        Ok(reply)
-    } else {
-        Err("the model changed too much".into())
+    if !polish_is_usable(text, &reply) {
+        return Err("it changed too much".into());
     }
+    // The rewrite may tidy and delete, but the words must be the speaker's.
+    spoken_input::text::rewrite_keeps_words(text, &reply)?;
+    Ok(reply)
 }
 
 async fn transcribe(samples: Vec<f32>, rate: u32) -> Result<String, String> {
