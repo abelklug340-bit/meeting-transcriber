@@ -159,6 +159,45 @@ fn normalise(text: &str) -> String {
     out.trim_end().to_string()
 }
 
+/// "we need to we need to move it" is a restart: keep one copy. Looks for a
+/// run of one to four words said twice in a row with nothing but spaces or
+/// commas between them, longest runs first.
+fn drop_repeats(text: &str) -> String {
+    let mut text = text.to_string();
+    for _ in 0..32 {
+        let spans = word_spans(&text);
+        let lower = lower_words(&text);
+        let soft = |i: usize| text[spans[i].1..spans[i + 1].0].chars().all(|c| c.is_whitespace() || c == ',');
+        let mut found = None;
+        'search: for n in (1..=4).rev() {
+            if spans.len() < 2 * n {
+                continue;
+            }
+            for k in 0..=spans.len() - 2 * n {
+                let same = lower[k..k + n] == lower[k + n..k + 2 * n];
+                let kept_double = n == 1
+                    && (KEEP_DOUBLED.contains(&lower[k].as_str()) || lower[k].chars().all(|c| c.is_numeric()));
+                if same && !kept_double && (k..k + 2 * n - 1).all(soft) {
+                    found = Some((k, n));
+                    break 'search;
+                }
+            }
+        }
+        let Some((k, n)) = found else { break };
+        let (first, second) = (spans[k].0, spans[k + n].0);
+        let capital = text[first..].chars().next().is_some_and(char::is_uppercase);
+        let mut joined = String::with_capacity(text.len());
+        joined.push_str(&text[..first]);
+        if capital {
+            push_capitalised(&mut joined, &text[second..]);
+        } else {
+            joined.push_str(&text[second..]);
+        }
+        text = joined;
+    }
+    text
+}
+
 fn push_capitalised(out: &mut String, text: &str) {
     let mut chars = text.chars();
     if let Some(first) = chars.next() {
@@ -248,7 +287,7 @@ pub fn tidy(text: &str) -> String {
     }
     out.push_str(&text[copied.min(text.len())..]);
 
-    let tidy = normalise(&out);
+    let tidy = drop_repeats(&normalise(&out));
     let mut result = String::with_capacity(tidy.len());
     match tidy.char_indices().find(|(_, ch)| ch.is_alphabetic()) {
         Some((index, _)) => {
@@ -482,6 +521,17 @@ pub fn rewrite_keeps_words(original: &str, rewrite: &str) -> Result<(), String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restarts_and_doubles_left_by_fillers_are_collapsed() {
+        assert_eq!(tidy("we need to we need to move the meeting"), "We need to move the meeting");
+        assert_eq!(tidy("I think we should uh I think we should hire a driver"), "I think we should hire a driver");
+        assert_eq!(tidy("I need it for the uh the board meeting"), "I need it for the board meeting");
+        assert_eq!(tidy("We need to, we need to go. It was fine."), "We need to go. It was fine.");
+        // Numbers said twice and a repeat across a sentence end are kept.
+        assert_eq!(tidy("the code is 4 4 7"), "The code is 4 4 7");
+        assert_eq!(tidy("We agreed. We agreed on the price."), "We agreed. We agreed on the price.");
+    }
 
     #[test]
     fn punctuation_is_added_by_rule_and_words_are_untouched() {
