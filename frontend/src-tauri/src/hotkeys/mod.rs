@@ -31,6 +31,8 @@ pub struct InputSettings {
     pub dictation_polish: bool,
     /// Add commas after openers and greetings, and question marks on questions.
     pub dictation_punctuation: bool,
+    /// Turn the spoken words "new line", "comma" or "question mark" into the marks themselves.
+    pub dictation_spoken_punctuation: bool,
     /// How dictated text is written: one of `spoken_input::text::STYLES`.
     pub dictation_style: String,
     /// Keep the last few dictations on this computer so they can be copied again.
@@ -76,6 +78,7 @@ impl Default for InputSettings {
             dictation_tidy: true,
             dictation_polish: false,
             dictation_punctuation: true,
+            dictation_spoken_punctuation: false,
             dictation_style: "standard".into(),
             dictation_history: true,
             vocabulary: Vec::new(),

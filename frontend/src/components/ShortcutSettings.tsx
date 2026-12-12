@@ -502,12 +502,22 @@ export function ShortcutSettings({ section }: { section: "dictation" | "calls" }
         </SettingRow>
         <SettingRow
           label="Fuller punctuation"
-          help={'Adds a comma after openers like "Yes" and "However" and after a greeting, and a question mark on questions.'}
+          help={'Adds capitals and full stops, commas after openers like "Yes" and after a greeting, question marks on questions, and writes "at 4 30" as 4:30.'}
         >
           <Switch
             checked={settings.dictationPunctuation}
             disabled={busy}
             onCheckedChange={(checked) => save({ ...settings, dictationPunctuation: checked })}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Spoken punctuation"
+          help={'Say "new line", "new paragraph", "comma", "full stop" or "question mark" and get the mark, not the words.'}
+        >
+          <Switch
+            checked={settings.dictationSpokenPunctuation}
+            disabled={busy}
+            onCheckedChange={(checked) => save({ ...settings, dictationSpokenPunctuation: checked })}
           />
         </SettingRow>
         <SettingRow

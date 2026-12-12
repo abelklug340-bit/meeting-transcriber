@@ -287,7 +287,7 @@ pub fn tidy(text: &str) -> String {
     }
     out.push_str(&text[copied.min(text.len())..]);
 
-    let tidy = drop_repeats(&normalise(&out));
+    let tidy = merge_afterthoughts(&merge_corrections(&drop_repeats(&normalise(&out))));
     let mut result = String::with_capacity(tidy.len());
     match tidy.char_indices().find(|(_, ch)| ch.is_alphabetic()) {
         Some((index, _)) => {
@@ -297,6 +297,209 @@ pub fn tidy(text: &str) -> String {
         None => result = tidy,
     }
     result
+}
+
+/// Small words that cannot anchor a correction: they repeat in any sentence.
+const PLAIN_WORDS: [&str; 30] = [
+    "a", "an", "the", "to", "of", "in", "on", "at", "for", "and", "or", "but", "is", "are", "was", "were", "it", "i",
+    "you", "we", "they", "he", "she", "my", "your", "our", "this", "that", "with", "by",
+];
+/// What people say when they take back the last thing they said. The first
+/// group is only ever a correction; "no" and "actually" need more evidence.
+const STRONG_MARKERS: [&[&str]; 4] = [&["no", "wait"], &["i", "mean"], &["or", "rather"], &["sorry"]];
+const WEAK_MARKERS: [&[&str]; 2] = [&["no"], &["actually"]];
+
+/// "two options no three options" keeps the corrected version: "three
+/// options". A correction is only applied when the words after the marker
+/// repeat a word from just before it (here "options"), or, for the strong
+/// markers, when a name or number is swapped for another ("Tuesday sorry
+/// Wednesday"). It only ever deletes.
+fn merge_corrections(text: &str) -> String {
+    let mut text = text.to_string();
+    for _ in 0..8 {
+        let spans = word_spans(&text);
+        let lower = lower_words(&text);
+        // True when nothing but spaces and commas sits between words i and i+1.
+        let soft = |i: usize| text[spans[i].1..spans[i + 1].0].chars().all(|c| c.is_whitespace() || c == ',');
+        let mut cut = None;
+        'search: for m in 1..spans.len() {
+            for (markers, strong) in [(&STRONG_MARKERS[..], true), (&WEAK_MARKERS[..], false)] {
+                for marker in markers {
+                    let after = m + marker.len();
+                    if after >= spans.len() || lower[m..after] != **marker {
+                        continue;
+                    }
+                    // The words being replaced, the marker and the replacement share a sentence.
+                    let first_before = m.saturating_sub(4);
+                    let last_after = (after + 2).min(spans.len() - 1);
+                    if !(m - 1..after).all(soft) {
+                        continue;
+                    }
+                    // An anchor: a telling word right after the marker that was also said just before it.
+                    for k in (0..=last_after - after).rev() {
+                        let word = lower[after + k].as_str();
+                        if PLAIN_WORDS.contains(&word) || marker.contains(&word) || !(after..after + k).all(soft) {
+                            continue;
+                        }
+                        let Some(a) = (first_before..m).rev().find(|&i| lower[i] == word) else { continue };
+                        // "no" and "actually" are ordinary words, so they only count as a
+                        // correction in the tight shape "two options no three options".
+                        if !strong && (a != m - 1 || k == 0 || a < k || lower[a - k..a] == lower[after..after + k]) {
+                            continue;
+                        }
+                        if a >= k && a - k >= first_before.min(a) && (a - k..m - 1).all(soft) && a - k < m {
+                            cut = Some((a - k, after));
+                            break 'search;
+                        }
+                    }
+                    if strong {
+                        let (before_word, after_word) = (&text[spans[m - 1].0..spans[m - 1].1], &text[spans[after].0..spans[after].1]);
+                        let both = |test: fn(char) -> bool| {
+                            before_word.chars().next().is_some_and(test) && after_word.chars().next().is_some_and(test)
+                        };
+                        let starts_sentence = sentence_starts(&text).contains(&spans[m - 1].0);
+                        if both(|c| c.is_ascii_digit()) || (both(char::is_uppercase) && !starts_sentence && before_word != "I") {
+                            cut = Some((m - 1, after));
+                            break 'search;
+                        }
+                    }
+                }
+            }
+        }
+        let Some((from, to)) = cut else { break };
+        text = format!("{}{}", &text[..spans[from].0], &text[spans[to].0..]);
+    }
+    text
+}
+
+const ARTICLES: [&str; 3] = ["a", "an", "the"];
+
+/// "I bought a ladder. A six foot ladder." is one thought said in two goes:
+/// "I bought a six foot ladder." Applies only when a sentence is followed by
+/// a fragment that is nothing but an article, describing words and a noun the
+/// sentence just used.
+fn merge_afterthoughts(text: &str) -> String {
+    let mut text = text.to_string();
+    for _ in 0..8 {
+        let spans = word_spans(&text);
+        let lower = lower_words(&text);
+        let starts = sentence_starts(&text);
+        let mut merged = None;
+        for n in 1..starts.len() {
+            let Some(f) = spans.iter().position(|&(s, _)| s == starts[n]) else { continue };
+            let Some(first) = spans.iter().position(|&(s, _)| s == starts[n - 1]) else { continue };
+            let end = starts.get(n + 1).map_or(spans.len(), |&next| spans.iter().position(|&(s, _)| s == next).unwrap_or(spans.len()));
+            let size = end - f;
+            // The fragment: article, one to three describing words, noun; and the sentence before ends with a full stop.
+            if !(3..=5).contains(&size) || !ARTICLES.contains(&lower[f].as_str()) {
+                continue;
+            }
+            if !text[spans[f - 1].1..spans[f].0].trim().eq(".") || !(f..end - 1).all(|i| text[spans[i].1..spans[i + 1].0] == *" ") {
+                continue;
+            }
+            let noun = lower[end - 1].as_str();
+            let Some(j) = (first..f).rev().find(|&i| lower[i] == noun) else { continue };
+            let Some(i) = (j.saturating_sub(3).max(first)..j).rev().find(|&i| ARTICLES.contains(&lower[i].as_str())) else { continue };
+            if !(i..j).all(|w| text[spans[w].1..spans[w + 1].0] == *" ") {
+                continue;
+            }
+            let had: Vec<&str> = (i + 1..j).map(|w| lower[w].as_str()).collect();
+            let extra: Vec<&str> = (f + 1..end - 1).filter(|&w| !had.contains(&lower[w].as_str())).map(|w| &text[spans[w].0..spans[w].1]).collect();
+            if extra.is_empty() {
+                continue;
+            }
+            // Keep the sentence's own article when it already had describing words.
+            let article = if had.is_empty() { text[spans[f].0..spans[f].1].to_lowercase() } else { text[spans[i].0..spans[i].1].to_string() };
+            let article = if starts.contains(&spans[i].0) { let mut a = String::new(); push_capitalised(&mut a, &article); a } else { article };
+            let mut phrase = article;
+            for w in i + 1..j {
+                phrase.push(' ');
+                phrase.push_str(&text[spans[w].0..spans[w].1]);
+            }
+            for word in extra {
+                phrase.push(' ');
+                phrase.push_str(word);
+            }
+            phrase.push(' ');
+            phrase.push_str(&text[spans[j].0..spans[j].1]);
+            // Everything from the fragment's start to its closing punctuation goes.
+            let mut after = spans[end - 1].1;
+            let tail: String = text[after..].chars().take_while(|c| *c == '.' || c.is_whitespace()).collect();
+            after += tail.len();
+            let rest = text[after..].to_string();
+            let kept_end = text[spans[j].1..spans[f].0].trim_end().to_string();
+            let mut joined = format!("{}{}{}", &text[..spans[i].0], phrase, kept_end);
+            if !rest.is_empty() {
+                joined.push(' ');
+                joined.push_str(&rest);
+            }
+            merged = Some(joined);
+            break;
+        }
+        match merged {
+            Some(next) => text = next,
+            None => break,
+        }
+    }
+    text
+}
+
+/// Punctuation and layout said out loud, for people who want full control:
+/// "new line", "new paragraph", "comma", "full stop", "question mark",
+/// "exclamation mark". Off unless switched on, because these are also
+/// ordinary words.
+pub fn spoken_punctuation(text: &str) -> String {
+    const SPOKEN: [(&[&str], &str); 7] = [
+        (&["new", "paragraph"], "\n\n"),
+        (&["new", "line"], "\n"),
+        (&["question", "mark"], "?"),
+        (&["exclamation", "mark"], "!"),
+        (&["exclamation", "point"], "!"),
+        (&["full", "stop"], "."),
+        (&["comma"], ","),
+    ];
+    let spans = word_spans(text);
+    let lower = lower_words(text);
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    let mut k = 0;
+    while k < spans.len() {
+        let hit = SPOKEN.iter().find(|(said, _)| k + said.len() <= spans.len() && lower[k..k + said.len()] == **said);
+        let Some((said, mark)) = hit else {
+            k += 1;
+            continue;
+        };
+        // The mark replaces the words and any punctuation the speech model put around them.
+        let before = text[copied..spans[k].0].trim_end_matches(|c: char| c.is_whitespace() || ",.?!".contains(c));
+        out.push_str(before);
+        out.push_str(mark);
+        copied = spans[k + said.len() - 1].1;
+        let skipped: usize = text[copied..].chars().take_while(|c| c.is_whitespace() || ",.?!".contains(*c)).map(char::len_utf8).sum();
+        copied += skipped;
+        if !mark.ends_with('\n') && copied < text.len() {
+            out.push(' ');
+        }
+        k += said.len();
+    }
+    out.push_str(&text[copied..]);
+    // A capital after every sentence end and line break.
+    let mut result = String::with_capacity(out.len());
+    let mut capital = true;
+    for ch in out.chars() {
+        if capital && ch.is_alphabetic() {
+            result.extend(ch.to_uppercase());
+            capital = false;
+        } else {
+            result.push(ch);
+            if ch.is_alphanumeric() {
+                capital = false;
+            }
+        }
+        if is_sentence_end(ch) || ch == '\n' {
+            capital = true;
+        }
+    }
+    result.trim().to_string()
 }
 
 /// The writing styles dictation can use. "standard" leaves the text alone.
@@ -418,11 +621,18 @@ const COMMA_OPENERS: [&str; 16] = [
     "yes", "yeah", "okay", "ok", "however", "also", "anyway", "actually", "honestly", "basically",
     "unfortunately", "fortunately", "finally", "meanwhile", "otherwise", "therefore",
 ];
+const TIME_WORDS: [&str; 6] = ["at", "by", "around", "until", "before", "after"];
+const AFTER_TIME: [&str; 16] = [
+    "am", "pm", "on", "and", "or", "to", "from", "for", "in", "today", "tomorrow", "tonight", "so", "but", "if", "at",
+];
 const GREETINGS: [&str; 3] = ["hi", "hello", "hey"];
 const ASK_VERBS: [&str; 15] = [
     "do", "does", "did", "can", "could", "would", "will", "should", "is", "are", "am", "was", "were", "have", "has",
 ];
 const ASK_SUBJECTS: [&str; 10] = ["you", "we", "they", "i", "he", "she", "it", "there", "this", "that"];
+const ASK_OWNERS: [&str; 4] = ["the", "my", "your", "our"];
+const ASK_PAIRS: [(&str, &str); 6] =
+    [("what", "time"), ("how", "many"), ("how", "much"), ("how", "long"), ("how", "often"), ("which", "one")];
 const ASK_WORDS: [&str; 6] = ["who", "what", "when", "where", "why", "how"];
 
 /// Adds the punctuation speech recognition tends to leave out, with fixed
@@ -461,8 +671,12 @@ pub fn add_punctuation(text: &str) -> String {
             let (first, second) = (lower[k].as_str(), lower[k + 1].as_str());
             // "Do it now" and "Have that signed" are orders, not questions.
             let order = matches!(first, "do" | "have") && matches!(second, "it" | "this" | "that" | "there");
+            let third = lower.get(k + 2).filter(|_| count >= 3).map_or("", String::as_str);
             let asks = (ASK_VERBS.contains(&first) && ASK_SUBJECTS.contains(&second) && !order)
-                || (ASK_WORDS.contains(&first) && ASK_VERBS.contains(&second));
+                // "Is the warehouse open": not "do" or "have", which give orders ("Do the dishes").
+                || (ASK_VERBS.contains(&first) && !matches!(first, "do" | "have") && ASK_OWNERS.contains(&second))
+                || (ASK_WORDS.contains(&first) && ASK_VERBS.contains(&second))
+                || (ASK_PAIRS.contains(&(first, second)) && ASK_VERBS.contains(&third));
             if asks {
                 let body = sentence.trim_end();
                 let tail = start + body.len();
@@ -483,7 +697,45 @@ pub fn add_punctuation(text: &str) -> String {
         last = at + replaces;
     }
     out.push_str(&text[last..]);
-    out
+
+    // "at 4 30" is a time: "at 4:30".
+    let spans = word_spans(&out);
+    let lower = lower_words(&out);
+    let mut colons = Vec::new();
+    for k in 0..spans.len().saturating_sub(2) {
+        let (hour, minute) = (lower[k + 1].as_str(), lower[k + 2].as_str());
+        let is_time = TIME_WORDS.contains(&lower[k].as_str())
+            && hour.len() <= 2
+            && hour.parse::<u8>().is_ok_and(|h| (1..=12).contains(&h))
+            && minute.len() == 2
+            && minute.parse::<u8>().is_ok_and(|m| m < 60)
+            && out[spans[k + 1].1..spans[k + 2].0] == *" "
+            // "at 10 15 people are coming" is not a time: only what clearly follows a time counts.
+            && (k + 3 == spans.len()
+                || AFTER_TIME.contains(&lower[k + 3].as_str())
+                || out[spans[k + 2].1..spans[k + 3].0].contains(|c: char| ".,?!".contains(c)));
+        if is_time {
+            colons.push(spans[k + 1].1);
+        }
+    }
+    for at in colons.into_iter().rev() {
+        out.replace_range(at..at + 1, ":");
+    }
+
+    // A capital at the start of every sentence, and a full stop to close.
+    let mut finished = String::with_capacity(out.len() + 1);
+    let mut last = 0;
+    for start in sentence_starts(&out) {
+        finished.push_str(&out[last..start]);
+        let first = out[start..].chars().next().unwrap_or(' ');
+        finished.extend(first.to_uppercase());
+        last = start + first.len_utf8();
+    }
+    finished.push_str(&out[last..]);
+    if word_spans(&finished).len() >= 3 && finished.chars().last().is_some_and(char::is_alphanumeric) {
+        finished.push('.');
+    }
+    finished
 }
 
 /// Small joining words a rewrite may add when it stitches two fragments
@@ -520,6 +772,46 @@ pub fn rewrite_keeps_words(original: &str, rewrite: &str) -> Result<(), String> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn corrections_keep_the_last_version_and_never_ordinary_words() {
+        assert_eq!(tidy("we need four chairs no five chairs"), "We need five chairs");
+        assert_eq!(tidy("book the room for Thursday no wait Friday"), "Book the room for Friday");
+        assert_eq!(tidy("give it to the sales team I mean the support team"), "Give it to the support team");
+        for kept in [
+            "There is no parking no shade and no water at the site",
+            "She said no actually she said no twice",
+            "The answer is no wait for my email before you ship",
+            "I mean it when I say the deadline is firm",
+            "Send it to Maria Lopez and Maria Chen",
+        ] {
+            assert_eq!(tidy(kept), kept);
+        }
+    }
+
+    #[test]
+    fn afterthoughts_join_only_a_bare_description() {
+        assert_eq!(tidy("she adopted a dog. a small brown dog"), "She adopted a small brown dog.");
+        assert_eq!(tidy("He bought a car. A week later he sold it"), "He bought a car. A week later he sold it");
+        assert_eq!(tidy("I painted the fence. The old fence was grey"), "I painted the fence. The old fence was grey");
+    }
+
+    #[test]
+    fn times_capitals_and_closing_stops() {
+        assert_eq!(add_punctuation("the train leaves at 7 45 from platform 2"), "The train leaves at 7:45 from platform 2.");
+        assert_eq!(add_punctuation("the meeting is at 10 15 people are coming"), "The meeting is at 10 15 people are coming.");
+        assert_eq!(add_punctuation("is the warehouse open on Sunday"), "Is the warehouse open on Sunday?");
+        assert_eq!(add_punctuation("what time does the bakery open"), "What time does the bakery open?");
+        assert_eq!(add_punctuation("do the dishes before you leave"), "Do the dishes before you leave.");
+        assert_eq!(add_punctuation("thanks"), "Thanks");
+    }
+
+    #[test]
+    fn spoken_punctuation_only_when_said() {
+        assert_eq!(spoken_punctuation("first item new line second item"), "First item\nSecond item");
+        assert_eq!(spoken_punctuation("are we done question mark"), "Are we done?");
+        assert_eq!(spoken_punctuation("bring milk comma eggs comma and bread full stop"), "Bring milk, eggs, and bread.");
+    }
+
     use super::*;
 
     #[test]

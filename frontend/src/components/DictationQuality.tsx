@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
-import { Check, Gauge, Sparkles, Target } from "lucide-react"
+import { Check, Gauge, Target } from "lucide-react"
 import { ParakeetAPI, ParakeetModelInfo } from "@/lib/parakeet"
 import { SettingsCard } from "./ui/settings"
 
@@ -10,20 +10,11 @@ const FAST_MODEL = "parakeet-tdt-0.6b-v3-int8"
 const FULL_MODEL = "parakeet-tdt-0.6b-v3-fp32"
 const REWRITE_MODEL = "gemma3:1b"
 
-type Tier = "fast" | "accurate" | "best"
+type Tier = "fast" | "accurate"
 
 const TIERS: { id: Tier; label: string; detail: string; size: string; icon: typeof Gauge; model: string; rewrite: boolean }[] = [
   { id: "fast", label: "Fast", detail: "Text appears almost at once.", size: "670 MB", icon: Gauge, model: FAST_MODEL, rewrite: false },
   { id: "accurate", label: "Accurate", detail: "The full-size speech model. A little slower.", size: "2.4 GB", icon: Target, model: FULL_MODEL, rewrite: false },
-  {
-    id: "best",
-    label: "Cleaned up",
-    detail: "Also removes restarts and filler with a local AI model. It can only remove words, never add them. Adds a few seconds.",
-    size: "3.4 GB",
-    icon: Sparkles,
-    model: FULL_MODEL,
-    rewrite: true,
-  },
 ]
 
 function isAvailable(models: ParakeetModelInfo[], name: string) {
@@ -35,7 +26,11 @@ function downloadProgress(models: ParakeetModelInfo[], name: string): number | n
   return typeof status === "object" && status !== null && "Downloading" in status ? status.Downloading.progress : null
 }
 
-/** One choice in place of a model list and a polish switch: Fast, Accurate or Cleaned up. */
+/**
+ * One choice in place of a model list: Fast or Accurate. The AI clean-up tier
+ * was removed after testing: a small local model dropped meaning that fixed
+ * rules keep. Anyone who had it selected is moved to Accurate.
+ */
 export function DictationQuality({
   rewriteOn,
   disabled,
@@ -71,6 +66,12 @@ export function DictationQuality({
   useEffect(() => {
     refresh().catch(() => undefined)
   }, [refresh])
+
+  useEffect(() => {
+    if (rewriteOn) onRewrite(false).catch(() => undefined)
+    // Once, for settings saved while the clean-up tier existed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rewriteOn])
 
   const apply = useCallback(
     async (tier: Tier) => {
@@ -135,14 +136,12 @@ export function DictationQuality({
   const current: Tier | null = otherEngine
     ? null
     : selectedModel === FULL_MODEL
-      ? rewriteOn
-        ? "best"
-        : "accurate"
+      ? "accurate"
       : "fast"
 
   return (
     <SettingsCard title="Quality" description="One choice for speed against accuracy. It applies to dictation and to call transcripts.">
-      <div role="radiogroup" aria-label="Quality" className="grid gap-3 sm:grid-cols-3">
+      <div role="radiogroup" aria-label="Quality" className="grid gap-3 sm:grid-cols-2">
         {TIERS.map((option) => {
           const Icon = option.icon
           const selected = current === option.id && !pending

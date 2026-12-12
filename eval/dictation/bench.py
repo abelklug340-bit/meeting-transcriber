@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Scores SpOken's dictation clean-up on the invented cases in cases.tsv.
+
+    python3 eval/dictation/bench.py                 # the app's own rules
+    python3 eval/dictation/bench.py --outputs f.txt # any system: one line per case
+
+For each case it checks, in order of importance:
+  meaning kept  no word added that was not said, and no word lost that the
+                ideal result keeps. Anything that ships must score 100%.
+  mess removed  the words are exactly the ideal's words (fillers and
+                restarts gone, nothing else touched).
+  exact         punctuation and capitals match the ideal too.
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
+
+
+def words(text: str) -> list[str]:
+    return re.findall(r"[^\W_]+", text.lower())
+
+
+def load_cases(path: Path) -> list[tuple[str, str, str]]:
+    cases = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        kind, said, ideal = line.split("\t")
+        cases.append((kind, said, ideal))
+    return cases
+
+
+def run_rules(said: list[str]) -> list[str]:
+    done = subprocess.run(
+        ["cargo", "run", "-q", "-p", "spoken-input", "--example", "clean"],
+        input="\n".join(said) + "\n",
+        capture_output=True,
+        text=True,
+        cwd=REPO,
+    )
+    if done.returncode != 0:
+        sys.exit(done.stderr)
+    return done.stdout.splitlines()
+
+
+def judge(said: str, ideal: str, got: str) -> tuple[str, str]:
+    """Returns (verdict, detail). Verdicts, worst first: added, lost, messy, punctuation, exact."""
+    spoken, wanted, written = Counter(words(said)), Counter(words(ideal)), Counter(words(got))
+    added = written - spoken
+    if added:
+        return "added", "added: " + " ".join(sorted(added))
+    lost = wanted - written
+    if lost:
+        return "lost", "lost: " + " ".join(sorted(lost))
+    if words(got) != words(ideal):
+        return "messy", "left in: " + " ".join(sorted((written - wanted).elements())) if written - wanted else "order differs"
+    return ("exact", "") if got == ideal else ("punctuation", "")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--cases", type=Path, default=HERE / "cases.tsv")
+    parser.add_argument("--outputs", type=Path, help="one cleaned line per case; default runs the app's rules")
+    parser.add_argument("--name", default=None, help="label for the scorecard")
+    parser.add_argument("--show", action="store_true", help="print every case that is not exact")
+    args = parser.parse_args()
+
+    cases = load_cases(args.cases)
+    said = [case[1] for case in cases]
+    got = args.outputs.read_text(encoding="utf-8").splitlines() if args.outputs else run_rules(said)
+    if len(got) != len(cases):
+        sys.exit(f"{len(cases)} cases but {len(got)} outputs")
+
+    tally: Counter[str] = Counter()
+    by_kind: dict[str, Counter[str]] = {}
+    for (kind, spoken, ideal), written in zip(cases, got):
+        verdict, detail = judge(spoken, ideal, written.strip())
+        tally[verdict] += 1
+        by_kind.setdefault(kind, Counter())[verdict] += 1
+        if args.show and verdict != "exact":
+            print(f"[{verdict}] {kind}  {detail}\n   said : {spoken}\n   got  : {written}\n   ideal: {ideal}")
+
+    total = len(cases)
+    kept = total - tally["added"] - tally["lost"]
+    clean = tally["punctuation"] + tally["exact"]
+    name = args.name or (args.outputs.stem if args.outputs else "rules")
+    print(f"\n{name}: {total} cases")
+    print(f"  meaning kept   {kept:3d}  {100 * kept / total:5.1f}%   (added words: {tally['added']}, lost words: {tally['lost']})")
+    print(f"  mess removed   {clean:3d}  {100 * clean / total:5.1f}%")
+    print(f"  exact          {tally['exact']:3d}  {100 * tally['exact'] / total:5.1f}%")
+    print("  by kind (exact / total): " + ", ".join(
+        f"{kind} {counts['exact']}/{sum(counts.values())}" for kind, counts in by_kind.items()))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

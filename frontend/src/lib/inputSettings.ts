@@ -13,6 +13,7 @@ export interface InputSettings {
   dictationTidy: boolean;
   dictationPolish: boolean;
   dictationPunctuation: boolean;
+  dictationSpokenPunctuation: boolean;
   dictationStyle: 'standard' | 'professional' | 'casual' | 'very-casual';
   dictationHistory: boolean;
   vocabulary: string[];

@@ -1,0 +1,82 @@
+# Invented dictations for scoring SpOken's clean-up. Nothing here is a real
+# recording. Columns, tab separated: kind, what was said (as the speech model
+# would hand it over), and the ideal result. The ideal only ever removes
+# words and fixes punctuation and capitals: it never adds or swaps a word.
+filler	um so I called the supplier this morning and uh they said the shipment is delayed until Friday	I called the supplier this morning and they said the shipment is delayed until Friday.
+filler	uh can you check if the the door is locked before you leave	Can you check if the door is locked before you leave?
+filler	well I think um the second quote is better	I think the second quote is better.
+filler	so the meeting is at ten and er lunch is at noon	The meeting is at ten and lunch is at noon.
+filler	you know I really liked the first design	I really liked the first design.
+filler	um yeah that works for me	Yeah, that works for me.
+filler	okay so um let's start with the budget	Okay, let's start with the budget.
+filler	I uh I forgot my badge at home	I forgot my badge at home.
+restart	we need to we need to move the meeting to Thursday because Priya is out on Wednesday	We need to move the meeting to Thursday because Priya is out on Wednesday.
+restart	I think we should uh I think we should hire a second driver before the summer rush	I think we should hire a second driver before the summer rush.
+restart	can you send me the the report by end of day I need it for the uh the board meeting tomorrow	Can you send me the report by end of day I need it for the board meeting tomorrow?
+restart	the price is the price is going up in March	The price is going up in March.
+restart	if you could if you could sign page two that would be great	If you could sign page two that would be great.
+restart	she said she said the invoice was paid last week	She said the invoice was paid last week.
+restart	let me know let me know when the truck arrives	Let me know when the truck arrives.
+restart	it was a it was a really long drive	It was a really long drive.
+restart	I I ordered a new scanner yesterday	I ordered a new scanner yesterday.
+restart	we tried the new software and honestly it it crashed twice	We tried the new software and honestly it crashed twice.
+afterthought	yesterday I went to the hardware store and I bought a ladder. a six foot ladder	Yesterday I went to the hardware store and I bought a six foot ladder.
+afterthought	I met with them on Tuesday and they signed the contract. the two year contract	I met with them on Tuesday and they signed the two year contract.
+afterthought	we need a new printer. a color printer	We need a new color printer.
+afterthought	please book a room for Friday. a large room	Please book a large room for Friday.
+afterthought	she ordered a cake for the party. a chocolate cake	She ordered a chocolate cake for the party.
+afterthought	I sent the notes to the team. the whole team	I sent the notes to the whole team.
+correction	the client wants two options no three options by Monday	The client wants three options by Monday.
+correction	let's meet on Tuesday sorry Wednesday at nine	Let's meet on Wednesday at nine.
+correction	send it to Marcus I mean Jordan before lunch	Send it to Jordan before lunch.
+correction	the total was 400 dollars no wait 450 dollars	The total was 450 dollars.
+correction	we leave at six scratch that. we leave at seven	We leave at seven.
+correction	I need the blue folder actually the red folder	I need the red folder.
+question	can you send the form today	Can you send the form today?
+question	where is the invoice for the March order	Where is the invoice for the March order?
+question	do we have enough chairs for Friday	Do we have enough chairs for Friday?
+question	what time does the bakery open	What time does the bakery open?
+question	is there a spare key in the office	Is there a spare key in the office?
+question	how do I reset the password	How do I reset the password?
+question	did they confirm the delivery date	Did they confirm the delivery date?
+question	would you mind closing the window	Would you mind closing the window?
+opener	yes we can do Friday at two	Yes, we can do Friday at two.
+opener	however the price went up last month	However, the price went up last month.
+opener	hi Morgan thanks for the call earlier	Hi Morgan, thanks for the call earlier.
+opener	actually the store closes at eight tonight	Actually, the store closes at eight tonight.
+opener	unfortunately the part is out of stock	Unfortunately, the part is out of stock.
+opener	hello Sam just checking in about the order	Hello Sam, just checking in about the order.
+numbers	the budget was 12000 and we spent 9500 so we have some room left	The budget was 12000 and we spent 9500 so we have some room left.
+numbers	my flight lands at 4 30 and the hotel is an hour away	My flight lands at 4:30 and the hotel is an hour away.
+numbers	the code is 4 4 7 1	The code is 4 4 7 1.
+numbers	call me at 5 5 5 0 1 2 3 after three	Call me at 5 5 5 0 1 2 3 after three.
+numbers	the rent goes up by 40 dollars in March	The rent goes up by 40 dollars in March.
+numbers	we open at 8 15 on weekdays	We open at 8:15 on weekdays.
+names	tell Jordan the samples arrived and uh two of them were damaged	Tell Jordan the samples arrived and two of them were damaged.
+names	Marcus fixed the printer but the scanner still doesn't work	Marcus fixed the printer but the scanner still doesn't work.
+names	I talked to Priya and Dev about the Denver trip	I talked to Priya and Dev about the Denver trip.
+names	the package from Lisbon arrived on Monday	The package from Lisbon arrived on Monday.
+keep	I'm going to be late tomorrow the car is in the shop	I'm going to be late tomorrow the car is in the shop.
+keep	the kids have soccer at five and then dinner is at seven thirty	The kids have soccer at five and then dinner is at seven thirty.
+keep	I had had enough by then	I had had enough by then.
+keep	I think that that plan is the right one	I think that that plan is the right one.
+keep	no no that is not what I meant	No no that is not what I meant.
+keep	it is what it is	It is what it is.
+keep	do it now	Do it now.
+keep	what a day	What a day.
+keep	have that signed by noon	Have that signed by noon.
+keep	so do I	So do I.
+keep	now is a good time to call	Now is a good time to call.
+keep	I mean it when I say thank you	I mean it when I say thank you.
+keep	the well is on the north side of the farm	The well is on the north side of the farm.
+keep	we went on and on about the trip	We went on and on about the trip.
+keep	bye bye see you next week	Bye bye see you next week.
+keep	no one called about the listing	No one called about the listing.
+keep	first thing tomorrow I will call the bank	First thing tomorrow I will call the bank.
+keep	thanks for sending that over	Thanks for sending that over.
+keep	well done on the launch	Well done on the launch.
+multi	I checked the inventory. we have ten boxes left. should I order more	I checked the inventory. We have ten boxes left. Should I order more?
+multi	the door was open. nobody was inside. I locked it	The door was open. Nobody was inside. I locked it.
+multi	um the first draft is done. can you review it tonight	The first draft is done. Can you review it tonight?
+multi	we lost power at noon. it came back at two. everything is fine now	We lost power at noon. It came back at two. Everything is fine now.
+multi	thanks for the update. I will call them tomorrow. do you have the number	Thanks for the update. I will call them tomorrow. Do you have the number?

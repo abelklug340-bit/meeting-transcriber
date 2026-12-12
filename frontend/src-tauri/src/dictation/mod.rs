@@ -330,7 +330,7 @@ fn finish(app: &AppHandle, session: Listening) {
     // What was recognised, kept when the clean-up changes it, and what the clean-up did.
     let mut as_spoken = None;
     let mut rewrite_note = None;
-    if settings.dictation_polish {
+    if AI_REWRITE && settings.dictation_polish {
         let rewrite_started = Instant::now();
         match tauri::async_runtime::block_on(polish(app, &text)) {
             Ok(polished) => {
@@ -346,6 +346,9 @@ fn finish(app: &AppHandle, session: Listening) {
             }
         }
         timing.rewrite_ms = rewrite_started.elapsed().as_millis() as u32;
+    }
+    if settings.dictation_spoken_punctuation {
+        text = spoken_input::text::spoken_punctuation(&text);
     }
     if settings.dictation_punctuation {
         text = spoken_input::text::add_punctuation(&text);
@@ -382,6 +385,11 @@ fn finish(app: &AppHandle, session: Listening) {
 
 // No worked examples here on purpose: a small model copies example sentences
 // into its answer, which once put words in a speaker's mouth.
+/// The AI rewrite is switched off. On the clean-up bench (`eval/dictation`) a
+/// small local model lost meaning that the fixed rules keep, so no setting can
+/// turn it on until a model passes that bench with no meaning changes.
+const AI_REWRITE: bool = false;
+
 const POLISH_PROMPT: &str = "You clean up dictated speech. You may only delete words and fix punctuation and capital letters. \
 Delete filler and spoken openers. When the speaker restarts or repeats a phrase, keep only the last version. \
 Never add a word, never replace a word with another, and never change a name, a pronoun or a number. \

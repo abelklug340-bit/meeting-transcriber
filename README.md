@@ -107,11 +107,17 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   greetings and question marks on questions. Both are fixed rules, so they
   cannot add words.
 - **Quality.** One choice in Settings, Dictation: Fast (compressed speech
-  model), Accurate (full-size model, 2.4 GB) or Cleaned up (full-size model
-  plus a local AI pass that removes restarts and filler). That pass may only
-  remove words and fix punctuation: if it adds or swaps a word, the text is
-  pasted as recognised. Recent dictations keeps the text as spoken. It
-  downloads what it needs and switches when ready.
+  model) or Accurate (full-size model, 2.4 GB). It downloads what it needs
+  and switches when ready.
+- **Clean-up by rules, never by rewriting.** Dictation removes filler,
+  repeated phrases, corrections ("four chairs no five chairs") and
+  afterthoughts ("a ladder. A six foot ladder"), adds capitals, full stops
+  and times, and can take spoken punctuation ("new line", "comma"). The
+  rules can only remove words and fix punctuation. An AI rewrite tier was
+  tested and switched off: on `eval/dictation` a small local model lost
+  meaning the rules keep. `python3 eval/dictation/bench.py` scores the rules
+  on invented cases; `--cases eval/dictation/holdout.tsv` is a second set
+  the rules were not written against.
 - **Settings.** Six tabs: General, Dictation, Calls, Transcription, Notes and
   Advanced. Rarely used options sit under "More options" in each group.
 - **Dark mode.** Settings, General, Appearance: match the computer (the
