@@ -556,6 +556,25 @@ pub fn get_language_preference_internal() -> Option<String> {
     LANGUAGE_PREFERENCE.lock().ok().map(|lang| lang.clone())
 }
 
+/// The commit this copy was built from, when it was built on GitHub. Every
+/// build carries the same version number, so this is what tells them apart.
+pub fn build_id() -> &'static str {
+    match option_env!("GITHUB_SHA") {
+        Some(commit) if commit.len() >= 7 => &commit[..7],
+        _ => "local",
+    }
+}
+
+/// The version and build, as shown in About and written into reports.
+pub fn build_label(app: &tauri::AppHandle) -> String {
+    format!("{} (build {})", app.package_info().version, build_id())
+}
+
+#[tauri::command]
+fn app_build() -> String {
+    build_id().to_string()
+}
+
 static MAIN_WINDOW_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Show the main window the first time only: after that, the tray and the
@@ -892,6 +911,8 @@ pub fn run() {
             dictation::history::dictation_history_update,
             dictation::debug_audio::dictation_audio_show,
             dictation::debug_audio::dictation_audio_delete,
+            dictation::debug_audio::dictation_audio_kept,
+            app_build,
             dictation::reports::dictation_report_save,
             dictation::reports::dictation_reports_show,
             hotkeys::input_open_permission_settings,

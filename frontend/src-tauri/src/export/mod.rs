@@ -60,13 +60,10 @@ fn date_part(created_at: &str) -> String {
     }
 }
 
-#[tauri::command]
-pub async fn export_meeting(
-    state: tauri::State<'_, AppState>,
-    meeting_id: String,
-    team_folder: String,
-    agent_name: String,
-) -> Result<ExportResult, String> {
+/// An agent's own folder inside the team folder. The folder is not created
+/// here. Fails with a readable message when no team folder is set or it
+/// cannot be found on this computer.
+pub fn agent_dir(team_folder: &str, agent_name: &str) -> Result<PathBuf, String> {
     let team_folder = team_folder.trim();
     if team_folder.is_empty() {
         return Err("No team folder is set. Choose one in Settings.".to_string());
@@ -78,6 +75,19 @@ pub async fn export_meeting(
             team_folder
         ));
     }
+    let agent = format::collapse_whitespace(agent_name);
+    let name = if agent.is_empty() { "Unnamed agent".to_string() } else { format::sanitize_file_name(&agent) };
+    Ok(root.join(name))
+}
+
+#[tauri::command]
+pub async fn export_meeting(
+    state: tauri::State<'_, AppState>,
+    meeting_id: String,
+    team_folder: String,
+    agent_name: String,
+) -> Result<ExportResult, String> {
+    let agent_dir = agent_dir(&team_folder, &agent_name)?;
     let pool = state.db_manager.pool();
 
     let meeting: Option<(String, String)> =
@@ -119,12 +129,6 @@ pub async fn export_meeting(
         .collect();
     let markdown = format::build_markdown(&title, &date, &agent, &length, notes.as_deref(), &lines);
 
-    let agent_folder_name = if agent.is_empty() {
-        "Unnamed agent".to_string()
-    } else {
-        format::sanitize_file_name(&agent)
-    };
-    let agent_dir = root.join(agent_folder_name);
     std::fs::create_dir_all(&agent_dir)
         .map_err(|e| format!("Could not create a folder in the team folder: {}", e))?;
 

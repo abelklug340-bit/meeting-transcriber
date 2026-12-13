@@ -13,12 +13,14 @@ pub mod reports;
 use crate::overlay;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use once_cell::sync::OnceCell;
+use spoken_input::capture::{Facts, Tap};
 use spoken_input::sound;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
+use tauri::Manager;
 
 /// Longest single dictation. Reaching it ends the dictation as if the key was released.
 const MAX_SECONDS: u64 = 300;
@@ -60,6 +62,16 @@ pub fn play_chime_blocking(style: u8, start: bool) {
 /// Load the speech model in the background so the first dictation is fast.
 pub fn preload_model() {
     tauri::async_runtime::spawn(async {
+        // Right after the app starts the settings may not be readable yet.
+        // Waiting for them means the model chosen there is the one loaded.
+        if let Some(app) = APP.get() {
+            for _ in 0..100 {
+                if app.try_state::<crate::state::AppState>().is_some() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        }
         if let Err(error) = ensure_model().await {
             log::info!("Dictation model not ready yet: {}", error);
         }
@@ -68,21 +80,79 @@ pub fn preload_model() {
 
 static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
 
-/// Make sure a speech model is loaded: the one chosen in Settings when it is
-/// downloaded, otherwise whichever is available.
-async fn ensure_model() -> Result<(), String> {
-    crate::parakeet_engine::commands::parakeet_init().await?;
-    match APP.get() {
-        Some(app) => crate::parakeet_engine::commands::parakeet_validate_model_ready_with_config(app)
-            .await
-            .map(|_| ()),
-        None => crate::parakeet_engine::commands::parakeet_validate_model_ready().await.map(|_| ()),
+/// A chosen model that would not load, so it is not tried again at every dictation.
+static REFUSED_MODEL: Mutex<Option<String>> = Mutex::new(None);
+
+/// The Parakeet model chosen in Settings, once the settings can be read.
+async fn selected_model(app: &AppHandle) -> Option<String> {
+    let state = app.try_state::<crate::state::AppState>()?;
+    match crate::api::api::api_get_transcript_config(app.clone(), state, None).await {
+        Ok(Some(config)) if config.provider == "parakeet" && !config.model.is_empty() => Some(config.model),
+        _ => None,
     }
+}
+
+/// The Parakeet model in memory right now.
+async fn loaded_model() -> Option<String> {
+    crate::parakeet_engine::commands::parakeet_get_current_model().await.ok().flatten()
+}
+
+/// What Settings calls a speech model.
+fn model_label(name: &str) -> String {
+    match name {
+        "parakeet-tdt-0.6b-v3-int8" => "Fast".to_string(),
+        "parakeet-tdt-0.6b-v3-fp32" => "Accurate".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// Make sure the speech model chosen in Settings is the one loaded. Whichever
+/// model happens to be in memory is not good enough: importing or
+/// re-transcribing a call, or a start before the settings could be read,
+/// can leave a different one there. Only when the chosen one cannot be
+/// loaded does dictation fall back to any model that works.
+async fn ensure_model() -> Result<(), String> {
+    use crate::parakeet_engine::commands as parakeet;
+    parakeet::parakeet_init().await?;
+    let Some(app) = APP.get() else {
+        return parakeet::parakeet_validate_model_ready().await.map(|_| ());
+    };
+    if app.try_state::<crate::state::AppState>().is_none() {
+        return parakeet::parakeet_validate_model_ready().await.map(|_| ());
+    }
+    if let Some(wanted) = selected_model(app).await {
+        if loaded_model().await.as_deref() == Some(wanted.as_str()) {
+            if let Ok(mut refused) = REFUSED_MODEL.lock() {
+                *refused = None;
+            }
+            return Ok(());
+        }
+        let refused = REFUSED_MODEL.lock().map(|r| r.as_deref() == Some(wanted.as_str())).unwrap_or(false);
+        if refused {
+            return parakeet::parakeet_validate_model_ready().await.map(|_| ());
+        }
+        // The engine only knows the models it has looked for.
+        let _ = parakeet::parakeet_get_available_models().await;
+        return match parakeet::parakeet_load_model(app.clone(), wanted.clone()).await {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                log::warn!("Dictation could not load the chosen speech model {}: {}", wanted, error);
+                if let Ok(mut refused) = REFUSED_MODEL.lock() {
+                    *refused = Some(wanted);
+                }
+                parakeet::parakeet_validate_model_ready().await.map(|_| ())
+            }
+        };
+    }
+    parakeet::parakeet_validate_model_ready_with_config(app).await.map(|_| ())
 }
 
 struct Listening {
     _stream: cpal::Stream,
     buffer: Arc<Mutex<Vec<f32>>>,
+    /// The microphone, and what the audio thread hands over as it arrives.
+    mic: Microphone,
+    recording: Recording,
     rate: u32,
     since: Instant,
     /// Cleared to stop the thread that feeds the overlay's voice bars.
@@ -225,7 +295,14 @@ fn begin(app: &AppHandle) -> Option<Listening> {
 
     let buffer = Arc::new(Mutex::new(Vec::<f32>::new()));
     let armed = Arc::new(AtomicBool::new(false));
-    let (stream, rate) = match open_microphone(buffer.clone(), armed.clone()) {
+    let recording = Recording {
+        buffer: buffer.clone(),
+        raw: debug_audio::start().then(|| Arc::new(Mutex::new(Vec::new()))),
+        facts: Arc::new(Mutex::new(Facts::default())),
+        armed: armed.clone(),
+        priority: Arc::new(AtomicU8::new(PRIORITY_UNKNOWN)),
+    };
+    let (stream, mic) = match open_microphone(&recording) {
         Ok(opened) => opened,
         Err(error) => {
             log::error!("Dictation could not open the microphone: {}", error);
@@ -255,10 +332,11 @@ fn begin(app: &AppHandle) -> Option<Listening> {
     } else {
         armed.store(true, Ordering::SeqCst);
     }
+    let rate = mic.rate;
     let meter = Arc::new(AtomicBool::new(true));
     start_meter(app.clone(), Arc::downgrade(&buffer), rate, meter.clone());
     let early = start_early(Arc::downgrade(&buffer), rate);
-    Some(Listening { _stream: stream, buffer, rate, since: Instant::now(), meter, early })
+    Some(Listening { _stream: stream, buffer, mic, recording, rate, since: Instant::now(), meter, early })
 }
 
 /// Tells the overlay how loud the voice is, about 15 times a second, until
@@ -285,12 +363,24 @@ fn start_meter(app: AppHandle, buffer: std::sync::Weak<Mutex<Vec<f32>>>, rate: u
 }
 
 fn finish(app: &AppHandle, session: Listening) {
-    let Listening { _stream, buffer, rate, meter, mut early, since, .. } = session;
+    let Listening { _stream, buffer, mic, recording, rate, meter, mut early, since } = session;
     let released = Instant::now();
     let mut timing = history::Timing { speech_ms: since.elapsed().as_millis() as u32, ..Default::default() };
     meter.store(false, Ordering::SeqCst);
     early.stop.store(true, Ordering::SeqCst);
     drop(_stream);
+    // The microphone is closed, so these are final.
+    let facts = recording.facts.lock().map(|facts| facts.clone()).unwrap_or_default();
+    let audio_note = facts.warning();
+    let mut audio_facts = mic.lines(&recording);
+    audio_facts.extend(facts.lines());
+    log::info!("Dictation audio: {}", audio_facts.join("; "));
+    if let Some(note) = &audio_note {
+        log::warn!("Dictation audio: {}", note);
+    }
+    let raw = recording.raw.as_ref().and_then(|raw| raw.lock().ok().map(|mut raw| std::mem::take(&mut *raw)));
+    let raw: &[f32] = raw.as_deref().unwrap_or(&[]);
+    let channels = mic.channels;
     let short = buffer.lock().map_or(true, |b| (b.len() as f32) < MIN_SECONDS * rate as f32);
     if short {
         overlay::hide(app);
@@ -332,10 +422,26 @@ fn finish(app: &AppHandle, session: Listening) {
         spoken_input::text::join_pieces(&parts, &crate::hotkeys::settings().vocabulary)
     });
     debug_audio::note(format!("joined: {}", text.as_deref().unwrap_or("(failed)")));
+    // Which model heard this, and whether it is the one chosen in Settings.
+    let (used, chosen) = tauri::async_runtime::block_on(async { (loaded_model().await, selected_model(app).await) });
+    let mut audio_note = audio_note;
+    match (&used, &chosen) {
+        (Some(used), Some(chosen)) if used != chosen => {
+            audio_facts.insert(0, format!("speech model: {} ({}), not the chosen {} ({})", used, model_label(used), chosen, model_label(chosen)));
+            audio_note = Some(format!(
+                "This was heard by the {} model, not the {} one chosen in Settings",
+                model_label(used),
+                model_label(chosen)
+            ));
+        }
+        (Some(used), _) => audio_facts.insert(0, format!("speech model: {} ({})", used, model_label(used))),
+        (None, _) => audio_facts.insert(0, "speech model: none loaded".to_string()),
+    }
     let text = match text {
         Ok(text) => text.trim().to_string(),
         Err(error) => {
-            debug_audio::save(app, &samples, "(failed)");
+            let kept = debug_audio::Kept { raw, channels, rate, mixed: &samples, facts: &audio_facts, pasted: "(failed)" };
+            debug_audio::save(app, history::new_id(), kept);
             log::error!("Dictation failed: {}", error);
             let message = if error.contains("No Parakeet models") || error.contains("not initialized") {
                 "Dictation needs the Parakeet model. Download it in Settings, Transcription."
@@ -392,14 +498,27 @@ fn finish(app: &AppHandle, session: Listening) {
         return;
     }
 
-    debug_audio::save(app, &samples, &text);
     let pasted = paste(&text);
     timing.wait_ms = released.elapsed().as_millis() as u32;
     log::info!(
         "Dictation timing: {} ms of speech, {} ms wait ({} ms recognising, {} ms rewriting)",
         timing.speech_ms, timing.wait_ms, timing.transcribe_ms, timing.rewrite_ms
     );
-    history::add(app, &text, pasted.is_ok(), timing, as_spoken, rewrite_note);
+    let id = history::add(
+        app,
+        history::Finished {
+            text: &text,
+            pasted: pasted.is_ok(),
+            timing,
+            original: as_spoken,
+            rewrite: rewrite_note,
+            capture: Some(audio_facts.join("\n")),
+            capture_note: audio_note,
+        },
+    );
+    // After the paste, so writing the files never delays the text.
+    let kept = debug_audio::Kept { raw, channels, rate, mixed: &samples, facts: &audio_facts, pasted: &text };
+    debug_audio::save(app, id, kept);
     match pasted {
         Ok(()) => {
             overlay::flash_pill(app, "done", "", 650);
@@ -569,87 +688,184 @@ const CHIME_TAIL_MS: u64 = 40;
 static PASTE_TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static CLIPBOARD_TO_RESTORE: Mutex<Option<String>> = Mutex::new(None);
 
-fn push_frames(buffer: &Mutex<Vec<f32>>, channels: usize, limit: usize, samples: impl Iterator<Item = f32>) {
-    let samples: Box<dyn Iterator<Item = f32>> = if debug_audio::is_on() {
-        let raw: Vec<f32> = samples.collect();
-        debug_audio::microphone(&raw);
-        Box::new(raw.into_iter())
-    } else {
-        Box::new(samples)
-    };
-    let Ok(mut buffer) = buffer.lock() else { return };
-    let mut sum = 0.0f32;
-    let mut count = 0usize;
-    for sample in samples {
-        sum += sample;
-        count += 1;
-        if count == channels {
-            if buffer.len() < limit {
-                buffer.push(sum / channels as f32);
-            }
-            sum = 0.0;
-            count = 0;
-        }
+const PRIORITY_UNKNOWN: u8 = 0;
+const PRIORITY_RAISED: u8 = 1;
+const PRIORITY_AS_GIVEN: u8 = 2;
+
+/// Where the audio thread puts what the microphone delivers.
+struct Recording {
+    /// One channel, at the microphone's rate: what gets transcribed.
+    buffer: Arc<Mutex<Vec<f32>>>,
+    /// Exactly as delivered, only while the troubleshooting switch is on.
+    raw: Option<Arc<Mutex<Vec<f32>>>>,
+    facts: Arc<Mutex<Facts>>,
+    /// Audio is kept from the moment this is set (after the start sound).
+    armed: Arc<AtomicBool>,
+    /// Whether the audio thread's priority could be raised.
+    priority: Arc<AtomicU8>,
+}
+
+/// The microphone a dictation is using.
+struct Microphone {
+    name: String,
+    format: String,
+    channels: usize,
+    rate: u32,
+    /// The capture buffer that was asked for.
+    buffer: &'static str,
+}
+
+impl Microphone {
+    fn lines(&self, recording: &Recording) -> Vec<String> {
+        let priority = match recording.priority.load(Ordering::Relaxed) {
+            PRIORITY_RAISED => "raised",
+            PRIORITY_AS_GIVEN => "as the system set it",
+            _ => "unknown (no audio arrived)",
+        };
+        vec![
+            format!("microphone: {}", self.name),
+            format!("format: {}, capture buffer {}, audio thread priority {}", self.format, self.buffer, priority),
+        ]
     }
 }
 
-fn open_microphone(buffer: Arc<Mutex<Vec<f32>>>, armed: Arc<AtomicBool>) -> Result<(cpal::Stream, u32), String> {
-    let device = cpal::default_host().default_input_device().ok_or("No microphone found")?;
-    let config = device.default_input_config().map_err(|e| e.to_string())?;
-    let channels = config.channels().max(1) as usize;
-    let rate = config.sample_rate().0;
-    let format = config.sample_format();
-    let config: cpal::StreamConfig = config.into();
-    let limit = rate as usize * (MAX_SECONDS as usize + 5);
-    debug_audio::start(device.name().unwrap_or_else(|_| "unknown".into()), format!("{format:?}"), channels, rate, limit);
-    let on_error = |error| log::error!("Dictation microphone error: {}", error);
+/// Runs inside the audio thread for one dictation. It must never wait: an
+/// audio thread that is held up loses audio, and the app is busy with the
+/// speech model while the person is still talking.
+struct Feed {
+    tap: Tap,
+    buffer: Arc<Mutex<Vec<f32>>>,
+    raw: Option<Arc<Mutex<Vec<f32>>>>,
+    facts: Arc<Mutex<Facts>>,
+    armed: Arc<AtomicBool>,
+    priority: Arc<AtomicU8>,
+    started: bool,
+    first: Option<cpal::StreamInstant>,
+}
 
-    let stream = match format {
+impl Feed {
+    fn new(recording: &Recording, channels: usize, rate: u32, limit: usize) -> Self {
+        Self {
+            tap: Tap::new(channels, rate, limit, recording.raw.is_some()),
+            buffer: recording.buffer.clone(),
+            raw: recording.raw.clone(),
+            facts: recording.facts.clone(),
+            armed: recording.armed.clone(),
+            priority: recording.priority.clone(),
+            started: false,
+            first: None,
+        }
+    }
+
+    fn packet(&mut self, samples: impl Iterator<Item = f32>, info: &cpal::InputCallbackInfo) {
+        if !self.started {
+            self.started = true;
+            let raised = spoken_input::raise_audio_thread();
+            self.priority.store(if raised { PRIORITY_RAISED } else { PRIORITY_AS_GIVEN }, Ordering::Relaxed);
+        }
+        if !self.armed.load(Ordering::Relaxed) {
+            return;
+        }
+        // When the system says each packet was captured, a missing stretch shows.
+        let captured = info.timestamp().capture;
+        let first = *self.first.get_or_insert(captured);
+        let at_ns = captured.duration_since(&first).map(|since| since.as_nanos() as u64);
+        self.tap.packet(samples, at_ns);
+        self.tap.hand_over(&self.buffer, self.raw.as_deref(), &self.facts);
+    }
+}
+
+impl Drop for Feed {
+    /// The microphone is closing: nothing more will arrive, so waiting for
+    /// the recording is fine here, and the last few milliseconds are kept.
+    fn drop(&mut self) {
+        self.tap.finish(&self.buffer, self.raw.as_deref(), &self.facts);
+    }
+}
+
+fn build_stream(
+    device: &cpal::Device,
+    config: &cpal::StreamConfig,
+    format: cpal::SampleFormat,
+    mut feed: Feed,
+) -> Result<cpal::Stream, String> {
+    let on_error = |error| log::error!("Dictation microphone error: {}", error);
+    match format {
         cpal::SampleFormat::F32 => device.build_input_stream(
-            &config,
-            move |data: &[f32], _: &cpal::InputCallbackInfo| {
-                if armed.load(Ordering::Relaxed) {
-                    push_frames(&buffer, channels, limit, data.iter().copied());
-                }
-            },
+            config,
+            move |data: &[f32], info: &cpal::InputCallbackInfo| feed.packet(data.iter().copied(), info),
             on_error,
             None,
         ),
         cpal::SampleFormat::I16 => device.build_input_stream(
-            &config,
-            move |data: &[i16], _: &cpal::InputCallbackInfo| {
-                if armed.load(Ordering::Relaxed) {
-                    push_frames(&buffer, channels, limit, data.iter().map(|s| *s as f32 / 32768.0));
-                }
+            config,
+            move |data: &[i16], info: &cpal::InputCallbackInfo| {
+                feed.packet(data.iter().map(|s| *s as f32 / 32768.0), info)
             },
             on_error,
             None,
         ),
         cpal::SampleFormat::I32 => device.build_input_stream(
-            &config,
-            move |data: &[i32], _: &cpal::InputCallbackInfo| {
-                if armed.load(Ordering::Relaxed) {
-                    push_frames(&buffer, channels, limit, data.iter().map(|s| *s as f32 / 2_147_483_648.0));
-                }
+            config,
+            move |data: &[i32], info: &cpal::InputCallbackInfo| {
+                feed.packet(data.iter().map(|s| *s as f32 / 2_147_483_648.0), info)
             },
             on_error,
             None,
         ),
         cpal::SampleFormat::U16 => device.build_input_stream(
-            &config,
-            move |data: &[u16], _: &cpal::InputCallbackInfo| {
-                if armed.load(Ordering::Relaxed) {
-                    push_frames(&buffer, channels, limit, data.iter().map(|s| (*s as f32 - 32768.0) / 32768.0));
-                }
+            config,
+            move |data: &[u16], info: &cpal::InputCallbackInfo| {
+                feed.packet(data.iter().map(|s| (*s as f32 - 32768.0) / 32768.0), info)
             },
             on_error,
             None,
         ),
         other => return Err(format!("Unsupported microphone format: {other:?}")),
     }
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| e.to_string())
+}
+
+fn open_microphone(recording: &Recording) -> Result<(cpal::Stream, Microphone), String> {
+    let device = cpal::default_host().default_input_device().ok_or("No microphone found")?;
+    let supported = device.default_input_config().map_err(|e| e.to_string())?;
+    let channels = supported.channels().max(1) as usize;
+    let rate = supported.sample_rate().0;
+    let format = supported.sample_format();
+    let mut config: cpal::StreamConfig = supported.into();
+    let limit = rate as usize * (MAX_SECONDS as usize + 5);
+    // Room for a minute up front, so the recording rarely has to grow while
+    // the audio thread is adding to it.
+    if let Ok(mut buffer) = recording.buffer.lock() {
+        buffer.reserve(rate as usize * 60);
+    }
+    if let Some(raw) = &recording.raw {
+        if let Ok(mut raw) = raw.lock() {
+            raw.reserve(rate as usize * channels * 60);
+        }
+    }
+
+    // Windows hands out its smallest capture buffer unless asked, and audio
+    // that does not fit is lost. A fifth of a second rides out a busy moment;
+    // packets still arrive just as often. If that is refused, use the default.
+    let mut asked = "system default";
+    if cfg!(windows) {
+        config.buffer_size = cpal::BufferSize::Fixed(rate / 5);
+        asked = "200 ms";
+    }
+    let stream = match build_stream(&device, &config, format, Feed::new(recording, channels, rate, limit)) {
+        Ok(stream) => stream,
+        Err(error) if matches!(config.buffer_size, cpal::BufferSize::Fixed(_)) => {
+            log::warn!("The microphone refused a larger capture buffer ({}); using the default", error);
+            config.buffer_size = cpal::BufferSize::Default;
+            asked = "system default (a larger one was refused)";
+            build_stream(&device, &config, format, Feed::new(recording, channels, rate, limit))?
+        }
+        Err(error) => return Err(error),
+    };
     stream.play().map_err(|e| e.to_string())?;
-    Ok((stream, rate))
+    let name = device.name().unwrap_or_else(|_| "unknown".into());
+    Ok((stream, Microphone { name, format: format!("{format:?}"), channels, rate, buffer: asked }))
 }
 
 /// Play a short sound on the default output and wait for it to finish.

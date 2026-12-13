@@ -12,6 +12,7 @@ import {
 export function TeamFolderSettings() {
   const [teamFolder, setTeamFolder] = useState("")
   const [agentName, setAgentName] = useState("")
+  const [shareReports, setShareReports] = useState(false)
   const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
@@ -19,14 +20,18 @@ export function TeamFolderSettings() {
       .then((settings) => {
         setTeamFolder(settings.teamFolder)
         setAgentName(settings.agentName)
+        setShareReports(settings.shareReports)
       })
       .catch((error) => console.error("Failed to load team folder settings:", error))
       .finally(() => setLoaded(true))
   }, [])
 
-  const save = async (next: { teamFolder: string; agentName: string }, message?: string) => {
+  const save = async (
+    change: { teamFolder?: string; agentName?: string; shareReports?: boolean },
+    message?: string,
+  ) => {
     try {
-      await saveTeamFolderSettings(next)
+      await saveTeamFolderSettings({ teamFolder, agentName, shareReports, ...change })
       if (message) toast.success(message)
     } catch (error) {
       console.error("Failed to save team folder settings:", error)
@@ -39,7 +44,7 @@ export function TeamFolderSettings() {
       const picked = await chooseTeamFolder()
       if (!picked) return
       setTeamFolder(picked)
-      await save({ teamFolder: picked, agentName }, "Team folder set")
+      await save({ teamFolder: picked }, "Team folder set")
     } catch (error) {
       console.error("Failed to choose team folder:", error)
       toast.error("Could not open the folder picker")
@@ -48,7 +53,7 @@ export function TeamFolderSettings() {
 
   const handleClear = async () => {
     setTeamFolder("")
-    await save({ teamFolder: "", agentName }, "Team folder turned off")
+    await save({ teamFolder: "" }, "Team folder turned off")
   }
 
   return (
@@ -68,7 +73,7 @@ export function TeamFolderSettings() {
         value={agentName}
         disabled={!loaded}
         onChange={(event) => setAgentName(event.target.value)}
-        onBlur={() => save({ teamFolder, agentName })}
+        onBlur={() => save({ agentName })}
         placeholder="Shown in the call log and used for your subfolder"
         className="w-full max-w-md mb-4 px-3 py-2 text-sm border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
       />
@@ -97,6 +102,30 @@ export function TeamFolderSettings() {
           )}
         </div>
       </div>
+
+      <label className="mt-4 flex items-start gap-2 text-sm text-gray-800">
+        <input
+          type="checkbox"
+          className="mt-0.5"
+          checked={shareReports && !!teamFolder}
+          disabled={!loaded || !teamFolder}
+          onChange={(event) => {
+            setShareReports(event.target.checked)
+            save(
+              { shareReports: event.target.checked },
+              event.target.checked ? "Dictation reports will be copied to the team folder" : "Dictation reports stay on this computer",
+            )
+          }}
+        />
+        <span>
+          Also copy dictation reports I save to the team folder
+          <span className="block text-xs text-gray-600">
+            Only when you press Report on a dictation that came out wrong. The copy holds that one
+            dictation&apos;s text, and its audio if you have switched on keeping audio for troubleshooting.
+            Anyone who can open the team folder can read it.
+          </span>
+        </span>
+      </label>
     </div>
   )
 }

@@ -98,9 +98,10 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
 - **Move the dictation dot.** Drag the idle dot: the screen dims, three pads
   appear (left, right, bottom) and the dot snaps to the one it is dropped
   nearest. The same choice is in Settings, Dictation.
-- **Dictation speed.** Speech is transcribed at each pause after two seconds,
-  silence after the last word is dropped, and Recent dictations shows how
-  long each one took.
+- **Dictation speed.** Speech is transcribed at each pause once ten seconds
+  have been spoken (shorter pieces measured less accurate), silence after
+  the last word is dropped, and Recent dictations shows how long each one
+  took.
 - **Writing style and punctuation.** Settings, Dictation, Text: Standard,
   Professional (spoken shortenings written out, full punctuation), Casual or
   Very casual; and Fuller punctuation, which adds commas after openers and
@@ -121,8 +122,31 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
 - **Report a wrong dictation.** In Recent dictations, Report saves what was
   pasted and what it should have been to a folder on this computer ("Show
   reports" opens it), with the audio when the troubleshooting switch kept
-  it. Nothing is uploaded; the reports are sent on by hand and become test
-  cases.
+  it, the build that is installed, and what the microphone delivered.
+  Nothing is uploaded; the reports are sent on by hand and become test
+  cases. A switch in Settings, Calls (off unless turned on) also copies each
+  saved report to `<Team folder>/<Your name>/dictation-reports/`.
+- **What the microphone delivered.** Every dictation records which speech
+  model heard it, the microphone and its format, the level, how far the
+  voice stands above the background, clipping, whether mixing the
+  microphone's channels loses sound, and any audio that went missing and
+  when. It is written into reports, and shown in Recent dictations while
+  "Keep the audio of my last 5 dictations" (Settings, Dictation, More
+  options) is on. That switch keeps the audio of the five most recent
+  dictations on this computer, at most about 300 MB, and deletes it when
+  turned off.
+- **The chosen speech model is the one used.** Dictation loads the model
+  chosen under Quality even if another one is in memory (importing or
+  re-transcribing a call can leave one there), and says so when the chosen
+  one cannot be loaded.
+- **A microphone path that does not lose audio.** The audio thread never
+  waits for another part of the app, its priority is raised, and on Windows
+  it asks for a larger capture buffer, so a busy computer does not drop
+  slivers of speech. `eval/capture/faults.py` is the experiment behind this:
+  it damages clean recordings the way a faulty path could and counts which
+  words survive. On the recordings tried, lost audio garbled whole words,
+  while background noise is what turned "walked" into "walk"; the compressed
+  (Fast) model was the more easily fooled.
 - **Checks.** Every push runs the text tests and the clean-up bench
   (`.github/workflows/checks.yml`), and both installer builds refuse to
   build if any known case adds or loses a word.
@@ -170,6 +194,31 @@ git push origin main:test-windows
 
 The Mac (`.dmg`, Apple Silicon) and Windows (`.msi`, `.exe`) installers appear
 under the run's Artifacts on the repository's Actions tab, kept for 30 days.
+Downloading an artifact needs a GitHub account.
+
+**The download page.** Once a build has been installed and tried, it is
+published to the repository's Releases page under fixed names, so these two
+links always give the newest published build and need no account:
+
+- `https://github.com/abelklug340-bit/meeting-transcriber/releases/latest/download/SpOken-Windows-Setup.exe`
+- `https://github.com/abelklug340-bit/meeting-transcriber/releases/latest/download/SpOken-Mac-Apple-Silicon.dmg`
+
+Publishing takes the installers a finished build already made; it does not
+build again, and it refuses if the app has changed since that build:
+
+```bash
+git push origin main:test-publish
+```
+
+```bash
+git push origin main:publish
+```
+
+The first is a rehearsal (a private draft that is checked and deleted), the
+second publishes. [docs/INSTALL.md](docs/INSTALL.md) is the one-page guide to
+send to someone installing it. About, and every dictation report, show which
+build is installed (for example "0.5.0, build a1b2c3d"), because every
+installer carries the same version number.
 
 The installers are **unsigned**, because signing certificates cost money
 (Apple about $99 a year; Windows certificates more):

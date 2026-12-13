@@ -33,6 +33,9 @@ pub fn reserved_reason(_keys: &[Key]) -> Option<&'static str> {
 pub fn combo_warning(_keys: &[Key]) -> Option<&'static str> {
     None
 }
+pub fn raise_audio_thread() -> bool {
+    false
+}
 pub fn send_paste() -> Result<(), String> {
     Err("Pasting is not supported on this system".into())
 }

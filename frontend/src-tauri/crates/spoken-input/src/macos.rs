@@ -227,6 +227,11 @@ pub fn key_name(key: Key) -> String {
     }
 }
 
+/// macOS already runs audio callbacks on a real-time thread.
+pub fn raise_audio_thread() -> bool {
+    false
+}
+
 pub fn input_permission_granted() -> bool {
     unsafe { AXIsProcessTrusted() != 0 }
 }

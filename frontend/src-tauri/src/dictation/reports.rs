@@ -1,10 +1,11 @@
 //! "This came out wrong" reports. One click in Recent dictations saves what
 //! was pasted and what it should have been to a folder on this computer, so
 //! a real failure can be sent on and turned into a test. Nothing is uploaded.
-//! When the troubleshooting switch has kept this dictation's audio, the audio
-//! is copied in with it.
+//! The dictation's audio is copied in when the troubleshooting switch kept
+//! it, and the whole report is copied to the team folder when the person has
+//! chosen that in Settings. The writing itself is in `spoken_input::report`.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
@@ -25,54 +26,73 @@ pub struct Report {
     wait_ms: Option<u32>,
 }
 
+/// Set when the person has switched on copying reports to the team folder.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareWith {
+    team_folder: String,
+    agent_name: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Saved {
+    folder: String,
+    has_audio: bool,
+    /// Where the team's copy went.
+    shared_to: Option<String>,
+    /// Why the team's copy could not be made, when it was asked for.
+    share_problem: Option<String>,
+}
+
 fn folder(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map(|dir| dir.join(FOLDER)).map_err(|e| e.to_string())
 }
 
-/// The text of a report file. Plain text, so it can be read and sent as is.
-pub fn render(report: &Report, version: &str, system: &str, has_audio: bool) -> String {
-    let mut text = String::new();
-    let mut line = |label: &str, value: &str| text.push_str(&format!("{label}: {value}\n"));
-    line("SpOken", version);
-    line("system", system);
-    line("model", report.model.as_deref().unwrap_or("unknown"));
-    if let (Some(speech), Some(wait)) = (report.speech_ms, report.wait_ms) {
-        line("timing", &format!("{:.1} s of speech, {:.1} s wait", speech as f32 / 1000.0, wait as f32 / 1000.0));
-    }
-    line("audio included", if has_audio { "yes" } else { "no" });
-    if let Some(spoken) = &report.as_spoken {
-        line("as recognised", spoken);
-    }
-    line("pasted", &report.pasted);
-    line("should be", &report.should_be);
-    text
-}
-
-/// Save a report. Returns the name of its folder.
+/// Save a report on this computer and, when asked, a copy for the team.
 #[tauri::command]
-pub fn dictation_report_save(app: AppHandle, report: Report) -> Result<String, String> {
+pub fn dictation_report_save(app: AppHandle, report: Report, share: Option<ShareWith>) -> Result<Saved, String> {
     if report.should_be.trim().is_empty() {
         return Err("Type what the text should have been".into());
     }
-    let dir = folder(&app)?.join(report.id.to_string());
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-
-    // The kept audio belongs to this dictation only if it pasted the same text.
-    let mut has_audio = false;
-    if let Some(kept) = super::debug_audio::folder(&app) {
-        let same = std::fs::read_to_string(kept.join("info.txt"))
-            .map(|info| info.lines().any(|l| l.strip_prefix("pasted: ") == Some(report.pasted.as_str())))
-            .unwrap_or(false);
-        if same {
-            for name in ["microphone.wav", "mixed.wav", "model.wav", "info.txt"] {
-                has_audio |= std::fs::copy(kept.join(name), dir.join(name)).is_ok() && name.ends_with(".wav");
-            }
+    let name = report.id.to_string();
+    let dir = folder(&app)?.join(&name);
+    let capture: Vec<String> = super::history::find(report.id)
+        .and_then(|entry| entry.capture)
+        .map(|facts| facts.lines().map(str::to_string).collect())
+        .unwrap_or_default();
+    let app_label = crate::build_label(&app);
+    let text = spoken_input::report::Report {
+        app: &app_label,
+        system: std::env::consts::OS,
+        model: report.model.as_deref().unwrap_or("unknown"),
+        timing: report.speech_ms.zip(report.wait_ms).map(|(speech, wait)| (speech as f32 / 1000.0, wait as f32 / 1000.0)),
+        capture: &capture,
+        as_recognised: report.as_spoken.as_deref(),
+        pasted: &report.pasted,
+        should_be: &report.should_be,
+    };
+    // A team folder that cannot be reached must not stop the report being saved here.
+    let team = share.map(|with| {
+        crate::export::agent_dir(&with.team_folder, &with.agent_name).map(|dir| dir.join(FOLDER).join(&name))
+    });
+    let (share_dir, mut share_problem) = match team {
+        Some(Ok(dir)) => (Some(dir), None),
+        Some(Err(problem)) => (None, Some(problem)),
+        None => (None, None),
+    };
+    let audio = super::debug_audio::folder_for(&app, report.id);
+    let saved = spoken_input::report::save(&dir, &text, audio.as_deref(), share_dir.as_deref())
+        .map_err(|e| format!("Could not save the report: {e}"))?;
+    let shared_to = match saved.shared {
+        Some(Ok(to)) => Some(to.to_string_lossy().to_string()),
+        Some(Err(problem)) => {
+            share_problem = Some(format!("Could not copy it to the team folder: {problem}"));
+            None
         }
-    }
-    let version = app.package_info().version.to_string();
-    let text = render(&report, &version, std::env::consts::OS, has_audio);
-    std::fs::write(dir.join("report.txt"), text).map_err(|e| e.to_string())?;
-    Ok(report.id.to_string())
+        None => None,
+    };
+    Ok(Saved { folder: name, has_audio: saved.has_audio, shared_to, share_problem })
 }
 
 /// Open the folder that holds the reports.

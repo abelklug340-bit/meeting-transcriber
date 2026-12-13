@@ -9,7 +9,9 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ, RRF_RT_REG_QWORD,
 };
-use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::System::Threading::{
+    GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
 };
@@ -201,6 +203,14 @@ fn send_inputs(inputs: &[INPUT]) -> bool {
 
 fn send_mask() {
     send_inputs(&[key_input(VK_MASK, false), key_input(VK_MASK, true)]);
+}
+
+/// The audio library means to raise its capture thread's priority but hands
+/// Windows a thread number where a handle is needed, so nothing happens.
+/// Called from inside the callback, this does it properly: the thread that
+/// collects microphone audio is then not held up by a busy processor.
+pub fn raise_audio_thread() -> bool {
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) != 0 }
 }
 
 pub fn send_paste() -> Result<(), String> {

@@ -547,6 +547,7 @@ export function ShortcutSettings({ section }: { section: "dictation" | "calls" }
           enabled={settings.dictationHistory}
           disabled={busy}
           onToggle={(enabled) => save({ ...settings, dictationHistory: enabled })}
+          troubleshooting={settings.dictationKeepAudio}
           onLearn={(line) =>
             save(
               { ...settings, vocabulary: mergeVocabulary(settings.vocabulary, [line]) },
@@ -625,8 +626,8 @@ export function ShortcutSettings({ section }: { section: "dictation" | "calls" }
             />
           </SettingRow>
           <SettingRow
-            label="Keep the audio of my last dictation (for troubleshooting)"
-            help="Saves the most recent dictation's audio on this computer so a wrong transcription can be investigated. Each dictation replaces the one before, nothing is uploaded, and turning this off deletes the files."
+            label="Keep the audio of my last 5 dictations (for troubleshooting)"
+            help="Saves the audio of your five most recent dictations on this computer, so one that came out wrong can be investigated. Older ones are deleted as new ones arrive, nothing is uploaded, and turning this off deletes the files. While it is on, Recent dictations also shows what the microphone delivered."
           >
             <div className="flex items-center gap-3">
               {settings.dictationKeepAudio && (

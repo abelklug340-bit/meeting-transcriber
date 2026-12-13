@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { getVersion } from '@tauri-apps/api/app';
+import { invoke } from '@tauri-apps/api/core';
 import Image from 'next/image';
 
 const POINTS = [
@@ -23,9 +24,12 @@ const POINTS = [
 
 export function About() {
     const [currentVersion, setCurrentVersion] = useState<string>('0.5.0');
+    // Every installer says 0.5.0, so the build is what tells two of them apart.
+    const [build, setBuild] = useState<string>('');
 
     useEffect(() => {
         getVersion().then(setCurrentVersion).catch(console.error);
+        invoke<string>('app_build').then(setBuild).catch(() => undefined);
     }, []);
 
     return (
@@ -41,7 +45,10 @@ export function About() {
                 <h1 className="text-2xl font-semibold tracking-tight text-gray-900">
                     Sp<span className="brand-text">O</span>ken
                 </h1>
-                <span className="text-sm text-gray-500">v{currentVersion}</span>
+                <span className="text-sm text-gray-500">
+                    v{currentVersion}
+                    {build ? `, build ${build}` : ''}
+                </span>
                 <p className="text-sm text-gray-600 mt-2">
                     Meeting transcription and notes that stay on your computer.
                 </p>

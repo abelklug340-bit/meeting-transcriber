@@ -1,62 +1,44 @@
 //! Troubleshooting aid, off unless switched on in Settings: keeps the audio
-//! of the most recent dictation on this computer, at each stage between the
+//! of the last few dictations on this computer, at each stage between the
 //! microphone and the speech model, so a wrong transcription can be traced
-//! to the step that caused it. Each dictation overwrites the one before.
-//! Nothing is uploaded, and turning the switch off deletes the files.
+//! to the step that caused it. Each dictation has its own folder, named by
+//! the dictation's id; the oldest are removed. Nothing is uploaded, and
+//! turning the switch off deletes them all.
 
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager};
+use spoken_input::report;
+use tauri::{AppHandle, Emitter, Manager};
 
 const FOLDER: &str = "last-dictation";
+/// How many dictations are kept, and the most disk they may take together.
+const KEEP: usize = 5;
+const MAX_BYTES: u64 = 300 * 1024 * 1024;
 
 static ON: AtomicBool = AtomicBool::new(false);
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 
 struct Session {
-    device: String,
-    format: String,
-    channels: usize,
-    rate: u32,
-    limit: usize,
-    /// Everything the microphone delivered, channels interleaved.
-    microphone: Vec<f32>,
     /// The 16 kHz audio of every piece handed to the speech model, in order.
     model: Vec<f32>,
     notes: Vec<String>,
 }
 
-/// A dictation is starting on this microphone. Reads the switch once, so the
-/// audio thread only checks a flag.
-pub fn start(device: String, format: String, channels: usize, rate: u32, limit_frames: usize) {
+/// A dictation is starting. Reads the switch once, so the audio thread never
+/// has to. Returns whether this dictation's audio is being kept.
+pub fn start() -> bool {
     let keep = crate::hotkeys::settings().dictation_keep_audio;
     ON.store(keep, Ordering::SeqCst);
-    let Ok(mut session) = SESSION.lock() else { return };
-    *session = keep.then(|| Session {
-        device,
-        format,
-        channels,
-        rate,
-        limit: limit_frames * channels,
-        microphone: Vec::new(),
-        model: Vec::new(),
-        notes: Vec::new(),
-    });
+    if let Ok(mut session) = SESSION.lock() {
+        *session = keep.then(|| Session { model: Vec::new(), notes: Vec::new() });
+    }
+    keep
 }
 
 pub fn is_on() -> bool {
     ON.load(Ordering::Relaxed)
-}
-
-/// Called from the audio thread with samples exactly as delivered.
-pub fn microphone(samples: &[f32]) {
-    let Ok(mut session) = SESSION.try_lock() else { return };
-    if let Some(session) = session.as_mut() {
-        let room = session.limit.saturating_sub(session.microphone.len());
-        session.microphone.extend_from_slice(&samples[..samples.len().min(room)]);
-    }
 }
 
 /// One piece as the speech model received it, and what it wrote.
@@ -90,66 +72,73 @@ pub fn note(line: String) {
     }
 }
 
-/// Write the files. `mixed` is the single-channel audio the app worked with.
-pub fn save(app: &AppHandle, mixed: &[f32], pasted: &str) {
+/// One dictation's audio and what is known about it.
+pub struct Kept<'a> {
+    /// Everything the microphone delivered, channels interleaved.
+    pub raw: &'a [f32],
+    pub channels: usize,
+    pub rate: u32,
+    /// The single-channel audio the app worked with.
+    pub mixed: &'a [f32],
+    /// The microphone and what it delivered, one fact per line.
+    pub facts: &'a [String],
+    pub pasted: &'a str,
+}
+
+/// Write this dictation's files into its own folder and drop the oldest.
+pub fn save(app: &AppHandle, id: u64, kept: Kept) {
     if !is_on() {
         return;
     }
     let Some(session) = SESSION.lock().ok().and_then(|mut s| s.take()) else { return };
-    let Some(dir) = folder(app) else { return };
+    let Some(root) = folder(app) else { return };
+    let dir = root.join(id.to_string());
     let result = (|| -> std::io::Result<()> {
         std::fs::create_dir_all(&dir)?;
-        write_wav(&dir.join("microphone.wav"), &session.microphone, session.channels as u16, session.rate)?;
-        write_wav(&dir.join("mixed.wav"), mixed, 1, session.rate)?;
-        write_wav(&dir.join("model.wav"), &session.model, 1, 16_000)?;
+        report::write_wav(&dir.join("microphone.wav"), kept.raw, kept.channels as u16, kept.rate)?;
+        report::write_wav(&dir.join("mixed.wav"), kept.mixed, 1, kept.rate)?;
+        report::write_wav(&dir.join("model.wav"), &session.model, 1, 16_000)?;
         let mut info = std::fs::File::create(dir.join("info.txt"))?;
-        writeln!(info, "microphone: {}", session.device)?;
-        writeln!(info, "format: {}, {} channel(s), {} Hz", session.format, session.channels, session.rate)?;
-        writeln!(info, "captured: {:.1} s", mixed.len() as f32 / session.rate.max(1) as f32)?;
+        writeln!(info, "dictation: {id}")?;
+        writeln!(info, "SpOken: {}", crate::build_label(app))?;
+        for fact in kept.facts {
+            writeln!(info, "{fact}")?;
+        }
         for note in &session.notes {
             writeln!(info, "{note}")?;
         }
-        writeln!(info, "pasted: {pasted}")?;
+        writeln!(info, "pasted: {}", kept.pasted)?;
         Ok(())
     })();
     if let Err(error) = result {
         log::warn!("Could not keep the dictation audio: {}", error);
     }
+    report::prune_numbered(&root, KEEP, MAX_BYTES);
+    // Recent dictations marks the entries whose audio is kept.
+    let _ = app.emit("dictation-history-changed", ());
 }
 
 pub(super) fn folder(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|dir| dir.join(FOLDER))
 }
 
-/// A 32-bit float WAV file: lossless for what the app holds in memory.
-pub fn write_wav(path: &std::path::Path, samples: &[f32], channels: u16, rate: u32) -> std::io::Result<()> {
-    let channels = channels.max(1);
-    let data_bytes = (samples.len() * 4) as u32;
-    let mut out = std::io::BufWriter::new(std::fs::File::create(path)?);
-    out.write_all(b"RIFF")?;
-    out.write_all(&(36 + data_bytes).to_le_bytes())?;
-    out.write_all(b"WAVEfmt ")?;
-    out.write_all(&16u32.to_le_bytes())?;
-    out.write_all(&3u16.to_le_bytes())?; // IEEE float
-    out.write_all(&channels.to_le_bytes())?;
-    out.write_all(&rate.to_le_bytes())?;
-    out.write_all(&(rate * channels as u32 * 4).to_le_bytes())?;
-    out.write_all(&(channels * 4).to_le_bytes())?;
-    out.write_all(&32u16.to_le_bytes())?;
-    out.write_all(b"data")?;
-    out.write_all(&data_bytes.to_le_bytes())?;
-    for sample in samples {
-        out.write_all(&sample.to_le_bytes())?;
-    }
-    out.flush()
+/// Where one dictation's audio is kept, if it still is.
+pub(super) fn folder_for(app: &AppHandle, id: u64) -> Option<PathBuf> {
+    folder(app).map(|root| root.join(id.to_string())).filter(|dir| dir.is_dir())
 }
 
-/// Open the folder that holds the last dictation's files.
+/// Open the folder that holds the kept dictations.
 #[tauri::command]
 pub fn dictation_audio_show(app: AppHandle) -> Result<(), String> {
     let dir = folder(&app).ok_or("No data folder")?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     open::that(&dir).map_err(|e| e.to_string())
+}
+
+/// The dictations whose audio is still kept, newest first.
+#[tauri::command]
+pub fn dictation_audio_kept(app: AppHandle) -> Vec<u64> {
+    folder(&app).map(|root| report::numbered(&root)).unwrap_or_default()
 }
 
 /// Delete the kept audio, for when the switch is turned off.

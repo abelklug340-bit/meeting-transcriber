@@ -1,0 +1,178 @@
+name: Publish the download page
+
+# Puts installers that were already built and tried onto the Releases page
+# under fixed names, so these links always give the newest published build
+# and need no GitHub account:
+#
+#   .../releases/latest/download/SpOken-Windows-Setup.exe
+#   .../releases/latest/download/SpOken-Mac-Apple-Silicon.dmg
+#
+# This workflow never builds anything. It finds the newest commit that has
+# finished Mac and Windows builds, takes the installers those builds made, and
+# refuses to go on if the app has changed since. The installers are unsigned.
+#
+#   git push origin main:test-publish   rehearsal: makes a private draft, checks it, deletes it
+#   git push origin main:publish        publishes for everyone
+
+on:
+  push:
+    branches: [publish, test-publish]
+
+permissions:
+  contents: write # to create the release
+  actions: read # to fetch the installers from the build runs
+
+concurrency:
+  group: publish-download-page
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Find the newest commit with both installers built
+        id: built
+        run: |
+          set -euo pipefail
+          sha=""
+          for candidate in $(git rev-list -n 40 HEAD); do
+            mac=$(gh api "repos/$REPO/actions/workflows/build-macos.yml/runs?head_sha=$candidate&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
+            win=$(gh api "repos/$REPO/actions/workflows/build-windows.yml/runs?head_sha=$candidate&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
+            if [ -n "$mac" ] && [ -n "$win" ]; then
+              sha=$candidate
+              break
+            fi
+          done
+          if [ -z "$sha" ]; then
+            echo "::error::None of the last 40 commits has finished Mac and Windows builds. Build first: git push origin main:release"
+            exit 1
+          fi
+          # Changes that are not part of the installed app do not need a new build.
+          unbuilt=$(git diff --name-only "$sha" HEAD -- . \
+            ':(exclude)README.md' ':(exclude)PLAN.md' ':(exclude).gitignore' \
+            ':(exclude)docs' ':(exclude)eval' ':(exclude)companion' ':(exclude)ios' ':(exclude).github')
+          if [ -n "$unbuilt" ]; then
+            echo "::error::The app has changed since the last build ($sha), so those installers are not what is on this branch. Build first: git push origin main:release"
+            echo "$unbuilt"
+            exit 1
+          fi
+          version=$(git show "$sha:frontend/src-tauri/tauri.conf.json" | jq -r .version)
+          {
+            echo "sha=$sha"
+            echo "short=${sha:0:7}"
+            echo "mac=$mac"
+            echo "win=$win"
+            echo "version=$version"
+            echo "tag=spoken-$version-$GITHUB_RUN_NUMBER"
+          } >> "$GITHUB_OUTPUT"
+          echo "Using the builds of $sha (Mac run $mac, Windows run $win), version $version"
+
+      - name: Fetch the installers those builds made
+        env:
+          MAC_RUN: ${{ steps.built.outputs.mac }}
+          WIN_RUN: ${{ steps.built.outputs.win }}
+        run: |
+          set -euo pipefail
+          gh run download "$WIN_RUN" --repo "$REPO" --dir fetched/windows
+          gh run download "$MAC_RUN" --repo "$REPO" --dir fetched/mac
+          one() { # exactly one file with this name pattern under this folder
+            local found
+            found=$(find "$1" -type f -name "$2")
+            if [ "$(printf '%s\n' "$found" | grep -c .)" != 1 ]; then
+              echo "::error::Expected exactly one $2 under $1, found: ${found:-none}"
+              exit 1
+            fi
+            printf '%s' "$found"
+          }
+          mkdir out
+          cp "$(one fetched/windows '*-setup.exe')" out/SpOken-Windows-Setup.exe
+          cp "$(one fetched/mac '*.dmg')" out/SpOken-Mac-Apple-Silicon.dmg
+          # A real installer is tens of megabytes; anything tiny is a broken build.
+          for file in out/*; do
+            size=$(stat -c %s "$file")
+            if [ "$size" -lt 20000000 ]; then
+              echo "::error::$file is only $size bytes"
+              exit 1
+            fi
+          done
+          (cd out && sha256sum SpOken-Windows-Setup.exe SpOken-Mac-Apple-Silicon.dmg) | tee checksums.txt
+
+      - name: Write the release notes
+        env:
+          VERSION: ${{ steps.built.outputs.version }}
+          SHORT: ${{ steps.built.outputs.short }}
+        run: |
+          {
+            echo "SpOken $VERSION, build $SHORT."
+            echo
+            echo "- **Windows:** SpOken-Windows-Setup.exe"
+            echo "- **Mac with Apple Silicon (M1 or later):** SpOken-Mac-Apple-Silicon.dmg"
+            echo
+            echo "[How to install](https://github.com/$REPO/blob/main/docs/INSTALL.md). These installers are not signed, so Windows and macOS each show a warning the first time; the guide says what to click."
+            echo
+            echo "SHA-256:"
+            echo
+            echo '```'
+            cat checksums.txt
+            echo '```'
+          } > notes.md
+          cat notes.md
+
+      - name: Rehearse with a private draft, then delete it
+        if: github.ref_name == 'test-publish'
+        env:
+          TAG: ${{ steps.built.outputs.tag }}
+          SHA: ${{ steps.built.outputs.sha }}
+          VERSION: ${{ steps.built.outputs.version }}
+          SHORT: ${{ steps.built.outputs.short }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --repo "$REPO" --draft --target "$SHA" \
+            --title "SpOken $VERSION (build $SHORT), rehearsal" --notes-file notes.md \
+            out/SpOken-Windows-Setup.exe out/SpOken-Mac-Apple-Silicon.dmg
+          draft=$(gh api "repos/$REPO/releases?per_page=30" --jq "[.[] | select(.tag_name == \"$TAG\")][0]")
+          id=$(jq -r '.id' <<<"$draft")
+          # Whatever the checks below say, the draft must not be left behind.
+          trap 'gh api -X DELETE "repos/$REPO/releases/$id" >/dev/null && echo "Draft deleted"' EXIT
+          names=$(jq -r '[.assets[].name] | sort | join(" ")' <<<"$draft")
+          echo "Draft: $(jq -r '.draft' <<<"$draft"); files: $names"
+          jq -r '.assets[] | "\(.name)  \(.size) bytes  \(.state)"' <<<"$draft"
+          [ "$(jq -r '.draft' <<<"$draft")" = "true" ]
+          [ "$names" = "SpOken-Mac-Apple-Silicon.dmg SpOken-Windows-Setup.exe" ]
+          [ "$(jq -r '[.assets[] | select(.state != "uploaded")] | length' <<<"$draft")" = 0 ]
+          {
+            echo "### Rehearsal passed"
+            echo "Both installers of build $SHORT were found, renamed and uploaded to a private draft, which was then deleted. Nothing was published."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish
+        if: github.ref_name == 'publish'
+        env:
+          TAG: ${{ steps.built.outputs.tag }}
+          SHA: ${{ steps.built.outputs.sha }}
+          VERSION: ${{ steps.built.outputs.version }}
+          SHORT: ${{ steps.built.outputs.short }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --repo "$REPO" --target "$SHA" --latest \
+            --title "SpOken $VERSION (build $SHORT)" --notes-file notes.md \
+            out/SpOken-Windows-Setup.exe out/SpOken-Mac-Apple-Silicon.dmg
+          base="https://github.com/$REPO/releases/latest/download"
+          for name in SpOken-Windows-Setup.exe SpOken-Mac-Apple-Silicon.dmg; do
+            code=$(curl -sIL -o /dev/null -w '%{http_code}' "$base/$name")
+            echo "$base/$name -> $code"
+            [ "$code" = 200 ]
+          done
+          {
+            echo "### Published SpOken $VERSION, build $SHORT"
+            echo "- $base/SpOken-Windows-Setup.exe"
+            echo "- $base/SpOken-Mac-Apple-Silicon.dmg"
+          } >> "$GITHUB_STEP_SUMMARY"

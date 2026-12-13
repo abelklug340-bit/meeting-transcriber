@@ -29,6 +29,23 @@ pub struct Entry {
     /// What the AI clean-up did: "used", or "skipped: " and the reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rewrite: Option<String>,
+    /// The microphone and what it delivered, one fact per line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capture: Option<String>,
+    /// One plain sentence when something about the audio looked wrong.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capture_note: Option<String>,
+}
+
+/// What a finished dictation adds to the list.
+pub struct Finished<'a> {
+    pub text: &'a str,
+    pub pasted: bool,
+    pub timing: Timing,
+    pub original: Option<String>,
+    pub rewrite: Option<String>,
+    pub capture: Option<String>,
+    pub capture_note: Option<String>,
 }
 
 /// Where the time went for one dictation, in milliseconds.
@@ -74,16 +91,40 @@ pub fn init(app: &AppHandle) {
     }
 }
 
-pub fn add(app: &AppHandle, text: &str, pasted: bool, timing: Timing, original: Option<String>, rewrite: Option<String>) {
+/// An id for a dictation that is not going into the list.
+pub fn new_id() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// Add a finished dictation. Returns its id, which also names its kept audio.
+/// With the list switched off nothing is stored, but an id is still given.
+pub fn add(app: &AppHandle, finished: Finished) -> u64 {
+    let now = new_id();
     if !crate::hotkeys::settings().dictation_history {
-        return;
+        return now;
     }
-    let Ok(mut entries) = ENTRIES.lock() else { return };
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let Ok(mut entries) = ENTRIES.lock() else { return now };
     let id = entries.first().map_or(now, |newest| now.max(newest.id + 1));
-    entries.insert(0, Entry { id, text: text.to_string(), pasted, timing: Some(timing), original, rewrite });
+    entries.insert(
+        0,
+        Entry {
+            id,
+            text: finished.text.to_string(),
+            pasted: finished.pasted,
+            timing: Some(finished.timing),
+            original: finished.original,
+            rewrite: finished.rewrite,
+            capture: finished.capture,
+            capture_note: finished.capture_note,
+        },
+    );
     entries.truncate(LIMIT);
     persist(app, &entries);
+    id
+}
+
+pub fn find(id: u64) -> Option<Entry> {
+    ENTRIES.lock().ok()?.iter().find(|entry| entry.id == id).cloned()
 }
 
 pub fn clear(app: &AppHandle) {

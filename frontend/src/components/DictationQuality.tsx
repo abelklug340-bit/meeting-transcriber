@@ -80,11 +80,16 @@ export function DictationQuality({
       applying.current = true
       try {
         await invoke("api_save_transcript_config", { provider: "parakeet", model: choice.model, apiKey: null })
-        await ParakeetAPI.loadModel(choice.model).catch(() => undefined)
+        // The choice is saved either way; if the model will not load now,
+        // dictation tries again and says which model it really used.
+        const loadProblem = await ParakeetAPI.loadModel(choice.model)
+          .then(() => null)
+          .catch((error) => (typeof error === "string" ? error : "it could not be loaded"))
         await onRewrite(choice.rewrite)
         setSelectedModel(choice.model)
         setOtherEngine(false)
         setPending(null)
+        setProblem(loadProblem ? `${choice.label} is selected, but it did not load: ${loadProblem}` : "")
       } catch (error) {
         setProblem(typeof error === "string" ? error : "Could not switch. Try again.")
         setPending(null)

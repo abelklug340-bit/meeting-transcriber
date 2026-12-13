@@ -5,8 +5,10 @@
 //! keyboard and mouse listener, a paste keystroke, and a check for whether
 //! another application is using the microphone.
 
+pub mod capture;
 pub mod combo;
 pub mod meeting;
+pub mod report;
 pub mod sound;
 pub mod text;
 
@@ -247,6 +249,13 @@ pub fn check_combo(keys: &[Key]) -> ComboCheck {
 /// application has the keyboard.
 pub fn send_paste() -> Result<(), String> {
     platform::send_paste()
+}
+
+/// Give the calling thread the priority an audio thread needs, on systems
+/// where it has to be asked for. Call it from the microphone callback
+/// itself. Returns whether the priority was raised.
+pub fn raise_audio_thread() -> bool {
+    platform::raise_audio_thread()
 }
 
 /// Whether the permission needed to listen for keys and paste has been

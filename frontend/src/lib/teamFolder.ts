@@ -9,6 +9,8 @@ const SETTINGS_FILE = 'team-folder.json';
 export interface TeamFolderSettings {
   teamFolder: string;
   agentName: string;
+  /** Also copy dictation reports the person saves into the team folder. Off unless turned on. */
+  shareReports: boolean;
 }
 
 export interface ExportResult {
@@ -22,13 +24,25 @@ export async function getTeamFolderSettings(): Promise<TeamFolderSettings> {
   return {
     teamFolder: ((await store.get<string>('teamFolder')) ?? '').trim(),
     agentName: ((await store.get<string>('agentName')) ?? '').trim(),
+    shareReports: (await store.get<boolean>('shareReports')) === true,
   };
+}
+
+/**
+ * Where a dictation report should also be copied, or null when the person has
+ * not switched that on or has no team folder.
+ */
+export async function reportSharing(): Promise<{ teamFolder: string; agentName: string } | null> {
+  const settings = await getTeamFolderSettings();
+  if (!settings.shareReports || !settings.teamFolder) return null;
+  return { teamFolder: settings.teamFolder, agentName: settings.agentName };
 }
 
 export async function saveTeamFolderSettings(settings: TeamFolderSettings): Promise<void> {
   const store = await load(SETTINGS_FILE, { autoSave: false, defaults: {} });
   await store.set('teamFolder', settings.teamFolder.trim());
   await store.set('agentName', settings.agentName.trim());
+  await store.set('shareReports', settings.shareReports === true);
   await store.save();
 }
 
