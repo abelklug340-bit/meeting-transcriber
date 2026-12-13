@@ -121,10 +121,20 @@ async fn ensure_model() -> Result<(), String> {
         return parakeet::parakeet_validate_model_ready().await.map(|_| ());
     }
     if let Some(wanted) = selected_model(app).await {
-        if loaded_model().await.as_deref() == Some(wanted.as_str()) {
+        let loaded = loaded_model().await;
+        if loaded.as_deref() == Some(wanted.as_str()) {
             if let Ok(mut refused) = REFUSED_MODEL.lock() {
                 *refused = None;
             }
+            return Ok(());
+        }
+        // A call being recorded, imported or re-transcribed is using the
+        // model in memory. Swapping it now would change that job's result,
+        // so dictation uses what is there and says which model it was.
+        let in_use = crate::audio::retranscription::is_retranscription_in_progress()
+            || crate::audio::import::is_import_in_progress()
+            || crate::is_recording().await;
+        if in_use && loaded.is_some() {
             return Ok(());
         }
         let refused = REFUSED_MODEL.lock().map(|r| r.as_deref() == Some(wanted.as_str())).unwrap_or(false);
