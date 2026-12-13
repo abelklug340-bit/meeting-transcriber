@@ -66,6 +66,13 @@ jobs:
           echo "Application version: $VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: Clean-up bench (no build if meaning is lost)
+        shell: bash
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" eval/dictation/bench.py --strict
+          "$PY" eval/dictation/bench.py --strict --cases eval/dictation/holdout.tsv
+
       - name: Determine build profile
         id: build-profile
         shell: bash

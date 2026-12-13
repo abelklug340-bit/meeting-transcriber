@@ -1,0 +1,29 @@
+name: Checks
+
+# Runs on every push: the dictation text tests, the clean-up bench and the
+# scorer's tests. The bench fails if any known case adds or loses a word.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Text tests
+        run: cargo test -p spoken-input
+
+      - name: Clean-up bench
+        run: |
+          python3 eval/dictation/bench.py --strict
+          python3 eval/dictation/bench.py --strict --cases eval/dictation/holdout.tsv
+
+      - name: Scorer tests
+        run: |
+          python3 -m pip install -q pytest -r eval/requirements.txt
+          python3 -m pytest -q eval/tests

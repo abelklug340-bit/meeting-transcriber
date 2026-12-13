@@ -3,6 +3,7 @@
 
     python3 eval/dictation/bench.py                 # the app's own rules
     python3 eval/dictation/bench.py --outputs f.txt # any system: one line per case
+    python3 eval/dictation/bench.py --strict        # exit 1 if any case changes meaning
 
 For each case it checks, in order of importance:
   meaning kept  no word added that was not said, and no word lost that the
@@ -66,6 +67,7 @@ def run_rules(said: list[str]) -> list[str]:
         input="\n".join(said) + "\n",
         capture_output=True,
         text=True,
+        encoding="utf-8",
         cwd=REPO,
     )
     if done.returncode != 0:
@@ -93,6 +95,7 @@ def main() -> int:
     parser.add_argument("--outputs", type=Path, help="one cleaned line per case; default runs the app's rules")
     parser.add_argument("--name", default=None, help="label for the scorecard")
     parser.add_argument("--show", action="store_true", help="print every case that is not exact")
+    parser.add_argument("--strict", action="store_true", help="fail if any case adds or loses a word")
     args = parser.parse_args()
 
     cases = load_cases(args.cases)
@@ -107,7 +110,7 @@ def main() -> int:
         verdict, detail = judge(spoken, ideal, written.strip())
         tally[verdict] += 1
         by_kind.setdefault(kind, Counter())[verdict] += 1
-        if args.show and verdict != "exact":
+        if (args.show and verdict != "exact") or (args.strict and verdict in ("added", "lost")):
             print(f"[{verdict}] {kind}  {detail}\n   said : {spoken}\n   got  : {written}\n   ideal: {ideal}")
 
     total = len(cases)
@@ -120,6 +123,9 @@ def main() -> int:
     print(f"  exact          {tally['exact']:3d}  {100 * tally['exact'] / total:5.1f}%")
     print("  by kind (exact / total): " + ", ".join(
         f"{kind} {counts['exact']}/{sum(counts.values())}" for kind, counts in by_kind.items()))
+    if args.strict and kept != total:
+        print(f"FAILED: meaning changed in {total - kept} case(s)")
+        return 1
     return 0
 
 
