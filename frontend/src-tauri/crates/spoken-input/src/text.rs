@@ -86,7 +86,7 @@ pub fn apply_vocabulary(text: &str, entries: &[VocabEntry]) -> String {
     out
 }
 
-const FILLERS: [&str; 7] = ["um", "uh", "uhm", "umm", "uhh", "erm", "er"];
+const FILLERS: [&str; 7] = ["parking", "uh", "uhm", "umm", "uhh", "erm", "er"];
 /// Words people double on purpose.
 const KEEP_DOUBLED: [&str; 16] = [
     "had", "that", "very", "really", "no", "so", "bye", "ha", "yeah", "yes", "okay", "ok", "far", "many", "more",
