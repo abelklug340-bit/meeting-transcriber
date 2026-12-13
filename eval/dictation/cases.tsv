@@ -101,3 +101,6 @@ model	I think the | The second quote is better.	I think the second quote is bett
 model	They wanted to know what happens if one. | One of them can't work.	They wanted to know what happens if one of them can't work.
 model	Please send the invoice to the. | The accounts team by Friday.	Please send the invoice to the accounts team by Friday.
 model	We can ship it when your. | Your warehouse is ready.	We can ship it when your warehouse is ready.
+model	Hello, misses Schultz.	Hello, Mrs. Schultz.
+model	Please call mister Lee about the invoice.	Please call Mr. Lee about the invoice.
+model	Thanks to missus Patel for the notes.	Thanks to Mrs. Patel for the notes.

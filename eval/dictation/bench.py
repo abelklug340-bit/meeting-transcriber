@@ -30,11 +30,16 @@ NUMBERS = {
 }
 
 
+# A title counts the same however it is spelled.
+TITLES = {"misses": "mrs", "missus": "mrs", "missis": "mrs", "mister": "mr"}
+
+
 def words(text: str) -> list[str]:
     """Words in lower case. A time counts the same in words or digits:
     "four thirty", "4 30" and "4:30" are all 4 and 30; "forty five" is 45."""
     out: list[str] = []
     for word in re.findall(r"[^\W_]+", text.replace(" | ", " ").lower()):
+        word = TITLES.get(word, word)
         value = NUMBERS.get(word, int(word) if word.isdigit() else None)
         if value is None:
             out.append(word)

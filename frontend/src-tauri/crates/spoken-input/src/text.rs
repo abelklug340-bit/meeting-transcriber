@@ -910,7 +910,45 @@ pub fn add_punctuation(text: &str) -> String {
     if word_spans(&finished).len() >= 3 && finished.chars().last().is_some_and(char::is_alphanumeric) {
         finished.push('.');
     }
-    finished
+    // Last, because the full stop in "Mrs." must not be read as a sentence end above.
+    spoken_titles(&finished)
+}
+
+/// Words after which "misses" before a name is the title, not the verb:
+/// "Hello, misses Schultz" but not "Everyone misses Dana".
+const BEFORE_TITLE: [&str; 24] = [
+    "is", "was", "hello", "hi", "hey", "dear", "to", "for", "with", "from", "and", "or", "call", "tell", "ask", "thank", "thanks",
+    "see", "meet", "email", "text", "morning", "afternoon", "evening",
+];
+
+/// The speech model spells titles the way they sound: "misses Schultz",
+/// "mister Lee". Before a capitalised name they are written "Mrs." and "Mr.".
+fn spoken_titles(text: &str) -> String {
+    let spans = word_spans(text);
+    let lower = lower_words(text);
+    let starts = sentence_starts(text);
+    let mut out = text.to_string();
+    for k in (0..spans.len().saturating_sub(1)).rev() {
+        let title = match lower[k].as_str() {
+            "mister" => "Mr.",
+            "missus" | "missis" => "Mrs.",
+            "misses" => {
+                let opens = starts.contains(&spans[k].0);
+                let after_comma = k > 0 && text[spans[k - 1].1..spans[k].0].contains(',');
+                let after_cue = k > 0 && BEFORE_TITLE.contains(&lower[k - 1].as_str());
+                if !(opens || after_comma || after_cue) {
+                    continue;
+                }
+                "Mrs."
+            }
+            _ => continue,
+        };
+        let name = &text[spans[k + 1].0..spans[k + 1].1];
+        if text[spans[k].1..spans[k + 1].0] == *" " && name.chars().next().is_some_and(char::is_uppercase) && name != "I" {
+            out.replace_range(spans[k].0..spans[k].1, title);
+        }
+    }
+    out
 }
 
 /// Small joining words a rewrite may add when it stitches two fragments
@@ -947,6 +985,16 @@ pub fn rewrite_keeps_words(original: &str, rewrite: &str) -> Result<(), String> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn titles_before_names() {
+        assert_eq!(add_punctuation("Hello, misses Schultz."), "Hello, Mrs. Schultz.");
+        assert_eq!(add_punctuation("please call mister Lee about the invoice"), "Please call Mr. Lee about the invoice.");
+        assert_eq!(add_punctuation("is misses Okafor coming on Friday"), "Is Mrs. Okafor coming on Friday.");
+        assert_eq!(add_punctuation("did you email misses Okafor"), "Did you email Mrs. Okafor?");
+        assert_eq!(add_punctuation("Everyone misses Dana on the team."), "Everyone misses Dana on the team.");
+        assert_eq!(add_punctuation("He misses Chicago in the winter."), "He misses Chicago in the winter.");
+    }
+
     #[test]
     fn handles_text_shaped_like_the_speech_model_writes_it() {
         assert_eq!(tidy("We need four chairs. No five chairs for the meeting room."), "We need five chairs for the meeting room.");
