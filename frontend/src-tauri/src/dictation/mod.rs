@@ -1,10 +1,12 @@
 //! Dictation: hold (or press) a key, speak, and the text is pasted wherever
 //! the cursor is. Runs on its own thread, which owns the microphone stream.
 //!
-//! The audio is dropped after transcription. The text passes through the
+//! The audio is dropped after transcription, unless the troubleshooting
+//! switch is on (see `debug_audio`). The text passes through the
 //! clipboard and, unless turned off, the last few dictations are kept on this
 //! computer (see `history`).
 
+pub mod debug_audio;
 pub mod history;
 
 use crate::overlay;
@@ -328,9 +330,11 @@ fn finish(app: &AppHandle, session: Listening) {
         parts.push(last);
         spoken_input::text::join_pieces(&parts, &crate::hotkeys::settings().vocabulary)
     });
+    debug_audio::note(format!("joined: {}", text.as_deref().unwrap_or("(failed)")));
     let text = match text {
         Ok(text) => text.trim().to_string(),
         Err(error) => {
+            debug_audio::save(app, &samples, "(failed)");
             log::error!("Dictation failed: {}", error);
             let message = if error.contains("No Parakeet models") || error.contains("not initialized") {
                 "Dictation needs the Parakeet model. Download it in Settings, Transcription."
@@ -387,6 +391,7 @@ fn finish(app: &AppHandle, session: Listening) {
         return;
     }
 
+    debug_audio::save(app, &samples, &text);
     let pasted = paste(&text);
     timing.wait_ms = released.elapsed().as_millis() as u32;
     log::info!(
@@ -499,7 +504,11 @@ async fn transcribe(samples: Vec<f32>, rate: u32) -> Result<String, String> {
     }
     let mut parts = Vec::new();
     for piece in sound::split_at_quiet(&samples, MODEL_RATE, 25.0, 4.0) {
+        let kept = debug_audio::is_on().then(|| piece.clone());
         let text = crate::parakeet_engine::commands::parakeet_transcribe_audio(piece).await?;
+        if let Some(kept) = kept {
+            debug_audio::model_piece(&kept, &text);
+        }
         let text = text.trim();
         if !text.is_empty() {
             parts.push(text.to_string());
@@ -560,6 +569,13 @@ static PASTE_TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 static CLIPBOARD_TO_RESTORE: Mutex<Option<String>> = Mutex::new(None);
 
 fn push_frames(buffer: &Mutex<Vec<f32>>, channels: usize, limit: usize, samples: impl Iterator<Item = f32>) {
+    let samples: Box<dyn Iterator<Item = f32>> = if debug_audio::is_on() {
+        let raw: Vec<f32> = samples.collect();
+        debug_audio::microphone(&raw);
+        Box::new(raw.into_iter())
+    } else {
+        Box::new(samples)
+    };
     let Ok(mut buffer) = buffer.lock() else { return };
     let mut sum = 0.0f32;
     let mut count = 0usize;
@@ -584,6 +600,7 @@ fn open_microphone(buffer: Arc<Mutex<Vec<f32>>>, armed: Arc<AtomicBool>) -> Resu
     let format = config.sample_format();
     let config: cpal::StreamConfig = config.into();
     let limit = rate as usize * (MAX_SECONDS as usize + 5);
+    debug_audio::start(device.name().unwrap_or_else(|_| "unknown".into()), format!("{format:?}"), channels, rate, limit);
     let on_error = |error| log::error!("Dictation microphone error: {}", error);
 
     let stream = match format {

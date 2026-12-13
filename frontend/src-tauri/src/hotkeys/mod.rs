@@ -37,6 +37,8 @@ pub struct InputSettings {
     pub dictation_style: String,
     /// Keep the last few dictations on this computer so they can be copied again.
     pub dictation_history: bool,
+    /// Troubleshooting: keep the audio of the most recent dictation on this computer.
+    pub dictation_keep_audio: bool,
     /// The user's words: `heard => correct`, or a term to always spell this way.
     /// Applied to dictation and to call transcripts.
     pub vocabulary: Vec<String>,
@@ -81,6 +83,7 @@ impl Default for InputSettings {
             dictation_spoken_punctuation: false,
             dictation_style: "standard".into(),
             dictation_history: true,
+            dictation_keep_audio: false,
             vocabulary: Vec::new(),
             record_keys: Vec::new(),
             chimes: true,

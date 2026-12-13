@@ -16,6 +16,7 @@ export interface InputSettings {
   dictationSpokenPunctuation: boolean;
   dictationStyle: 'standard' | 'professional' | 'casual' | 'very-casual';
   dictationHistory: boolean;
+  dictationKeepAudio: boolean;
   vocabulary: string[];
   recordKeys: number[];
   chimes: boolean;

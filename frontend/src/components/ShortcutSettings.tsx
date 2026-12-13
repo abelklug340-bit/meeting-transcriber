@@ -5,6 +5,7 @@ import { DictationQuality } from "@/components/DictationQuality"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Keyboard, Play, X } from "lucide-react"
 import { toast } from "sonner"
+import { invoke } from "@tauri-apps/api/core"
 import { Switch } from "./ui/switch"
 import { MoreOptions, quietButton, quietSelect, SettingRow, SettingsCard } from "./ui/settings"
 import {
@@ -622,6 +623,26 @@ export function ShortcutSettings({ section }: { section: "dictation" | "calls" }
               disabled={busy}
               onCheckedChange={(checked) => save({ ...settings, overlayIdle: checked })}
             />
+          </SettingRow>
+          <SettingRow
+            label="Keep the audio of my last dictation (for troubleshooting)"
+            help="Saves the most recent dictation's audio on this computer so a wrong transcription can be investigated. Each dictation replaces the one before, nothing is uploaded, and turning this off deletes the files."
+          >
+            <div className="flex items-center gap-3">
+              {settings.dictationKeepAudio && (
+                <button type="button" className={quietButton} onClick={() => invoke("dictation_audio_show").catch(() => undefined)}>
+                  Show the files
+                </button>
+              )}
+              <Switch
+                checked={settings.dictationKeepAudio}
+                disabled={busy}
+                onCheckedChange={(checked) => {
+                  if (!checked) invoke("dictation_audio_delete").catch(() => undefined)
+                  save({ ...settings, dictationKeepAudio: checked })
+                }}
+              />
+            </div>
           </SettingRow>
         </MoreOptions>
       </SettingsCard>

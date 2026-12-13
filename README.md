@@ -118,6 +118,12 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   meaning the rules keep. `python3 eval/dictation/bench.py` scores the rules
   on invented cases; `--cases eval/dictation/holdout.tsv` is a second set
   the rules were not written against.
+- **Troubleshooting audio.** Settings, Dictation, More options: "Keep the
+  audio of my last dictation". Off by default. When on, the most recent
+  dictation's audio is saved on this computer at each stage (as the
+  microphone delivered it, mixed to one channel, and as handed to the speech
+  model) with a note of the microphone and what was heard. Each dictation
+  replaces the one before, and turning it off deletes the files.
 - **Settings.** Six tabs: General, Dictation, Calls, Transcription, Notes and
   Advanced. Rarely used options sit under "More options" in each group.
 - **Dark mode.** Settings, General, Appearance: match the computer (the
