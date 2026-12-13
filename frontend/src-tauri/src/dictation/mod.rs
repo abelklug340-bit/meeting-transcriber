@@ -8,6 +8,7 @@
 
 pub mod debug_audio;
 pub mod history;
+pub mod reports;
 
 use crate::overlay;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};

@@ -67,6 +67,8 @@ export function DictationHistory({
 }) {
   const [entries, setEntries] = useState<Entry[]>([])
   const [editing, setEditing] = useState<number | null>(null)
+  // The same box serves Fix and Report; this says which one is open.
+  const [reporting, setReporting] = useState(false)
   const [draft, setDraft] = useState("")
   const [offers, setOffers] = useState<{ id: number; corrections: Correction[] } | null>(null)
 
@@ -101,6 +103,29 @@ export function DictationHistory({
     await copy(fixed)
     const corrections = findCorrections(entry.text, fixed)
     setOffers(corrections.length > 0 ? { id: entry.id, corrections } : null)
+  }
+
+  const saveReport = async (entry: Entry) => {
+    const shouldBe = draft.trim()
+    setEditing(null)
+    if (!shouldBe) return
+    const config = await invoke<{ provider?: string; model?: string } | null>("api_get_transcript_config").catch(() => null)
+    try {
+      await invoke("dictation_report_save", {
+        report: {
+          id: entry.id,
+          pasted: entry.text,
+          shouldBe,
+          asSpoken: entry.original ?? null,
+          model: config ? `${config.provider ?? "parakeet"} ${config.model ?? ""}`.trim() : null,
+          speechMs: entry.timing?.speechMs ?? null,
+          waitMs: entry.timing?.waitMs ?? null,
+        },
+      })
+      toast.success("Report saved on this computer")
+    } catch (error) {
+      toast.error(typeof error === "string" ? error : "Could not save the report")
+    }
   }
 
   const remember = async (correction: Correction) => {
@@ -145,15 +170,21 @@ export function DictationHistory({
             {editing === entry.id ? (
               <>
                 <textarea
-                  aria-label="Fix this dictation"
+                  aria-label={reporting ? "What this dictation should have been" : "Fix this dictation"}
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
                   rows={Math.min(8, Math.max(2, Math.ceil(draft.length / 80)))}
                   className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md bg-white"
                 />
+                {reporting && (
+                  <p className="mt-1 text-xs text-gray-600">
+                    Correct the text to what you actually said, then save. The report stays on this computer until you
+                    send it.
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-2 mt-2">
-                  <button className={buttonClass} onClick={() => saveFix(entry)}>
-                    Save and copy
+                  <button className={buttonClass} onClick={() => (reporting ? saveReport(entry) : saveFix(entry))}>
+                    {reporting ? "Save report" : "Save and copy"}
                   </button>
                   <button className={buttonClass} onClick={() => setEditing(null)}>
                     Cancel
@@ -182,11 +213,24 @@ export function DictationHistory({
                     className={buttonClass}
                     onClick={() => {
                       setDraft(entry.text)
+                      setReporting(false)
                       setEditing(entry.id)
                       setOffers(null)
                     }}
                   >
                     Fix
+                  </button>
+                  <button
+                    className={buttonClass}
+                    title="Save what came out wrong, to help improve SpOken"
+                    onClick={() => {
+                      setDraft(entry.text)
+                      setReporting(true)
+                      setEditing(entry.id)
+                      setOffers(null)
+                    }}
+                  >
+                    Report
                   </button>
                   <button
                     className={buttonClass}
@@ -220,14 +264,16 @@ export function DictationHistory({
         ))}
       </ul>
 
-      {entries.length > 0 && (
-        <button
-          className={`${buttonClass} mt-3`}
-          onClick={() => invoke("dictation_history_clear").catch(() => undefined)}
-        >
-          Clear all
+      <div className="mt-3 flex flex-wrap gap-2">
+        {entries.length > 0 && (
+          <button className={buttonClass} onClick={() => invoke("dictation_history_clear").catch(() => undefined)}>
+            Clear all
+          </button>
+        )}
+        <button className={buttonClass} onClick={() => invoke("dictation_reports_show").catch(() => undefined)}>
+          Show reports
         </button>
-      )}
+      </div>
     </div>
   )
 }

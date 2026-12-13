@@ -892,6 +892,8 @@ pub fn run() {
             dictation::history::dictation_history_update,
             dictation::debug_audio::dictation_audio_show,
             dictation::debug_audio::dictation_audio_delete,
+            dictation::reports::dictation_report_save,
+            dictation::reports::dictation_reports_show,
             hotkeys::input_open_permission_settings,
             call_detect::call_prompt_answer,
             live::live_ready,

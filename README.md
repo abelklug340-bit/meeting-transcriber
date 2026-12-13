@@ -118,6 +118,14 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   meaning the rules keep. `python3 eval/dictation/bench.py` scores the rules
   on invented cases; `--cases eval/dictation/holdout.tsv` is a second set
   the rules were not written against.
+- **Report a wrong dictation.** In Recent dictations, Report saves what was
+  pasted and what it should have been to a folder on this computer ("Show
+  reports" opens it), with the audio when the troubleshooting switch kept
+  it. Nothing is uploaded; the reports are sent on by hand and become test
+  cases.
+- **Checks.** Every push runs the text tests and the clean-up bench
+  (`.github/workflows/checks.yml`), and both installer builds refuse to
+  build if any known case adds or loses a word.
 - **Troubleshooting audio.** Settings, Dictation, More options: "Keep the
   audio of my last dictation". Off by default. When on, the most recent
   dictation's audio is saved on this computer at each stage (as the

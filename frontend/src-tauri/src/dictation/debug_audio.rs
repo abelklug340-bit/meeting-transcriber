@@ -117,7 +117,7 @@ pub fn save(app: &AppHandle, mixed: &[f32], pasted: &str) {
     }
 }
 
-fn folder(app: &AppHandle) -> Option<PathBuf> {
+pub(super) fn folder(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|dir| dir.join(FOLDER))
 }
 
