@@ -16,6 +16,8 @@ const FOLDER: &str = "dictation-reports";
 pub struct Report {
     /// The dictation's id in Recent dictations (when it was dictated).
     id: u64,
+    #[serde(default)]
+    include_audio: bool,
     pasted: String,
     should_be: String,
     /// What was recognised before any clean-up changed it, when known.
@@ -81,7 +83,9 @@ pub fn dictation_report_save(app: AppHandle, report: Report, share: Option<Share
         Some(Err(problem)) => (None, Some(problem)),
         None => (None, None),
     };
-    let audio = super::debug_audio::folder_for(&app, report.id);
+    let _io = super::debug_audio::FILES.lock().map_err(|_| "Audio storage is busy")?;
+    let audio = (report.include_audio && crate::hotkeys::settings().dictation_keep_audio)
+        .then(|| super::debug_audio::folder_for(&app, report.id)).flatten();
     let saved = spoken_input::report::save(&dir, &text, audio.as_deref(), share_dir.as_deref())
         .map_err(|e| format!("Could not save the report: {e}"))?;
     let shared_to = match saved.shared {

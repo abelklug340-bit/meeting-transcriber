@@ -68,7 +68,7 @@ jobs:
           # Changes that are not part of the installed app do not need a new build.
           unbuilt=$(git diff --name-only "$sha" HEAD -- . \
             ':(exclude)README.md' ':(exclude)PLAN.md' ':(exclude).gitignore' \
-            ':(exclude)docs' ':(exclude)eval' ':(exclude)companion' ':(exclude)ios' ':(exclude).github')
+            ':(exclude)docs' ':(exclude)eval' ':(exclude)companion' ':(exclude)ios')
           if [ -n "$unbuilt" ]; then
             echo "::error::The app has changed since the last build ($sha), so those installers are not what is on this branch. Build first: git push origin main:release"
             echo "$unbuilt"

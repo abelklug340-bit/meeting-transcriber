@@ -7,7 +7,7 @@ writes notes from them. It is free. Your audio stays on your computer.
 Published downloads:
 
 - **Windows:** [SpOken-Windows-Setup.exe](https://github.com/abelklug340-bit/meeting-transcriber/releases/latest/download/SpOken-Windows-Setup.exe)
-- **Mac with Apple Silicon (M1 or later):** [SpOken-Mac-Apple-Silicon.dmg](https://github.com/abelklug340-bit/meeting-transcriber/releases/latest/download/SpOken-Mac-Apple-Silicon.dmg)
+- **Mac with Apple Silicon (M1 or later) and macOS 14.2 or newer:** [SpOken-Mac-Apple-Silicon.dmg](https://github.com/abelklug340-bit/meeting-transcriber/releases/latest/download/SpOken-Mac-Apple-Silicon.dmg)
 
 Older Intel Macs are not supported.
 

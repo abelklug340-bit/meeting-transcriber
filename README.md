@@ -24,7 +24,7 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   separately, so every line is tagged with who said it. Labels appear in the
   app, in copied transcripts, in the text sent for AI summaries, and in the companion.
 - **Consent step.** Every recording start shows a dialog with a notice to paste
-  into the meeting chat and a box to confirm everyone knows. Without the
+  into the meeting chat and a native button to confirm everyone agrees. Without the
   confirmation nothing is recorded. Each confirmation is logged on the laptop.
 - **No updates from upstream.** The auto-updater is off; otherwise it would
   replace this app with stock Meetily.
@@ -50,11 +50,9 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
 
 - **Notes write themselves.** After a recording stops, notes are generated with
   the default template, as long as a notes model is set in Settings.
-- **Team folder.** In Settings, Calls, choose a shared folder (for example one
-  synced by Google Drive) and enter your name. Each call is copied to
-  `<Team folder>/<Your name>/` as a Markdown file with the notes and transcript,
-  and gets one row in your own `call-log.csv` there. Every agent has their own
-  log so synced laptops never write to the same file.
+- **Team folder.** Choose a folder and agent name in Settings. New calls made
+  with that destination selected share notes and a call-log row. Full transcripts
+  require the separate sharing switch. Use Export to share an older call.
 - **Library.** A screen listing every call with date, length, notes status and a
   preview, with search across everything said, filters, export and delete.
   Hovering a call in the sidebar shows the same preview.
@@ -63,13 +61,12 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
 
 - **Dictation.** Off until turned on in Settings, Dictation and
   dictation. Hold the key (Right Ctrl by default), speak, release: the text is
-  pasted wherever the cursor is. It uses the local Parakeet model, saves
-  nothing, and does no clean-up beyond punctuation. A small capsule at
+  inserted wherever the cursor is. Recognition uses local Parakeet. Recent dictations
+  can keep the last 20 entries, and troubleshooting audio is optional. A small capsule at
   the side of the screen moves with your voice while it is on, and shrinks to
   a see-through dot when idle; its position and the dot are settings. On a Mac it needs Accessibility permission.
-- **Tidy dictation.** "Um", "uh" and stuttered words are dropped, and saying
-  "scratch that" throws away the sentence you just said. An optional,
-  experimental second pass uses the local notes model to fix grammar.
+- **Tidy dictation.** Default cleanup handles fillers and stutters. Spoken edits
+  such as “scratch that” require the separate correction switch. AI rewriting is off.
 - **Your words.** A list in Settings, Dictation (`Etna => Aetna`, or just
   `UnitedHealthcare`) is applied to dictation and to new call transcripts.
 - **First run.** After setup, SpOken asks what you use it for (insurance
@@ -100,8 +97,9 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   speaker echo removed), has a Stop button and Copy transcript, and answers
   questions about the call so far: three one-click ones (Catch me up, Action
   items, Open questions) or anything you type. It shrinks to a small pill
-  with the timer, can be dragged anywhere, and by default is kept out of
-  screen shares and screenshots. Answers come from the notes model chosen in
+  with the timer and can be dragged anywhere. Presentation privacy hides the
+  live window on Mac. Windows can request capture protection. Close the window
+  before sharing when a viewer must not see it. Answers come from the notes model chosen in
   Settings, Notes: a local model is free and private but slower and less
   sharp, and only reads the most recent part of a long call; an online model
   sends the transcript so far to that provider. Switches are in Settings,
@@ -124,8 +122,7 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   public read-speech clips (18 minutes) the two were close as recorded (1.60%
   and 1.48% of words wrong), but with hiss added so the voice stood only
   10 dB above it, Fast got 4.14% wrong and Accurate 2.47%.
-- **Clean-up by rules, never by rewriting.** Dictation removes filler,
-  repeated phrases, corrections ("four chairs no five chairs") and
+- **Clean-up by rules, never by rewriting.** Optional spoken edits remove repeated phrases, corrections ("four chairs no five chairs") and
   afterthoughts ("a ladder. A six foot ladder"), adds capitals, full stops
   and times, and can take spoken punctuation ("new line", "comma"). The
   rules can only remove words and fix punctuation. An AI rewrite tier was

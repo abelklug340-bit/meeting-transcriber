@@ -5,8 +5,9 @@
  * Pure 1-to-1 wrapper - no error handling changes, exact same behavior as direct invoke/listen calls.
  */
 
+import { startWithTeamChoice } from '@/lib/teamFolder';
 import { invoke } from '@tauri-apps/api/core';
-import { RECORDING_CONSENT_DECLINED, requestRecordingConsent } from '@/lib/recordingConsent';
+import { requestRecordingConsent } from '@/lib/recordingConsent';
 import { listen, UnlistenFn } from '@tauri-apps/api/event';
 
 export type StopOutcome = 'stopped' | 'already_stopping' | 'not_active';
@@ -50,13 +51,6 @@ function withStartTimeout<T>(promise: Promise<T>): Promise<T> {
  * Recording Service
  * Singleton service for managing recording lifecycle operations
  */
-/** Every recording start passes through the consent dialog first. */
-async function ensureRecordingConsent(meetingName: string): Promise<void> {
-  if (!(await requestRecordingConsent(meetingName))) {
-    throw new Error(RECORDING_CONSENT_DECLINED);
-  }
-}
-
 export class RecordingService {
   /**
    * Check if recording is currently active
@@ -87,8 +81,8 @@ export class RecordingService {
    * @returns Promise<void>
    */
   async startRecording(): Promise<void> {
-    await ensureRecordingConsent('Untitled recording');
-    return withStartTimeout(invoke('start_recording'));
+    const approval = await requestRecordingConsent('Untitled recording');
+    return startWithTeamChoice(() => withStartTimeout(invoke<void>('start_recording', { approval })));
   }
 
   /**
@@ -103,12 +97,13 @@ export class RecordingService {
     systemDeviceName: string | null,
     meetingName: string
   ): Promise<void> {
-    await ensureRecordingConsent(meetingName);
-    return withStartTimeout(invoke('start_recording_with_devices_and_meeting', {
+    const approval = await requestRecordingConsent(meetingName);
+    return startWithTeamChoice(() => withStartTimeout(invoke<void>('start_recording_with_devices_and_meeting', {
+      approval,
       micDeviceName,
       systemDeviceName,
       meetingName
-    }));
+    })));
   }
 
   /**

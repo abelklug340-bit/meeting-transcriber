@@ -24,8 +24,8 @@ use super::vad::{ContinuousVadProcessor};
 /// during continuous speech is tracked separately in #756.
 const VAD_REDEMPTION_TIME_MS: u32 = 500;
 
-#[cfg(all(test, target_os = "linux"))]
-mod linux_mixing_tests {
+#[cfg(test)]
+mod mixing_tests {
     use super::*;
 
     #[test]
@@ -152,30 +152,19 @@ mod linux_mixing_tests {
 /// Ring buffer for synchronized audio mixing
 /// Accumulates samples from mic and system streams until we have aligned windows
 struct AudioMixerRingBuffer {
-    #[cfg(not(target_os = "linux"))]
-    mic_buffer: VecDeque<f32>,
-    #[cfg(not(target_os = "linux"))]
-    system_buffer: VecDeque<f32>,
-    #[cfg(target_os = "linux")]
     mic_buffer: VecDeque<PositionedAudio>,
-    #[cfg(target_os = "linux")]
     system_buffer: VecDeque<PositionedAudio>,
     window_size_samples: usize,
     max_buffer_size: usize,
     mic_dropped_samples: u64,
     system_dropped_samples: u64,
-    #[cfg(target_os = "linux")]
     position: Option<u64>,
-    #[cfg(target_os = "linux")]
     emitted: bool,
 
 }
 
 /// How far one role may run ahead before the other is padded with silence (1 s at 48 kHz).
-#[cfg(target_os = "linux")]
-const LINUX_MAX_STREAM_LEAD_SAMPLES: u64 = 48_000;
-
-#[cfg(target_os = "linux")]
+const MAX_STREAM_LEAD_SAMPLES: u64 = 48_000;
 struct PositionedAudio {
     start: u64,
     samples: VecDeque<f32>,
@@ -198,47 +187,16 @@ impl AudioMixerRingBuffer {
               window_ms * 8.0, max_buffer_size);
 
         Self {
-            #[cfg(not(target_os = "linux"))]
-            mic_buffer: VecDeque::with_capacity(max_buffer_size),
-            #[cfg(not(target_os = "linux"))]
-            system_buffer: VecDeque::with_capacity(max_buffer_size),
-            #[cfg(target_os = "linux")]
             mic_buffer: VecDeque::new(),
-            #[cfg(target_os = "linux")]
             system_buffer: VecDeque::new(),
             window_size_samples,
             max_buffer_size,
             mic_dropped_samples: 0,
             system_dropped_samples: 0,
-            #[cfg(target_os = "linux")]
             position: None,
-            #[cfg(target_os = "linux")]
             emitted: false,
         }
     }
-
-    #[cfg(not(target_os = "linux"))]
-    fn add_samples(&mut self, device_type: DeviceType, samples: Vec<f32>) {
-        match device_type {
-            DeviceType::Microphone => self.mic_buffer.extend(samples),
-            DeviceType::System => self.system_buffer.extend(samples),
-        }
-
-        if self.mic_buffer.len() > self.max_buffer_size {
-            self.mic_dropped_samples += (self.mic_buffer.len() - self.max_buffer_size) as u64;
-        }
-        if self.system_buffer.len() > self.max_buffer_size {
-            self.system_dropped_samples += (self.system_buffer.len() - self.max_buffer_size) as u64;
-        }
-        while self.mic_buffer.len() > self.max_buffer_size {
-            self.mic_buffer.pop_front();
-        }
-        while self.system_buffer.len() > self.max_buffer_size {
-            self.system_buffer.pop_front();
-        }
-    }
-
-    #[cfg(target_os = "linux")]
     fn add_samples_at(&mut self, role: DeviceType, samples: Vec<f32>, position: u64) {
         if samples.is_empty() { return; }
         let mut cursor = *self.position.get_or_insert(position);
@@ -264,8 +222,6 @@ impl AudioMixerRingBuffer {
             });
         }
     }
-
-    #[cfg(target_os = "linux")]
     fn extract_aligned(&mut self, flush: bool) -> Option<(Vec<f32>, Vec<f32>)> {
         let cursor = self.position?;
         let ends = [&self.mic_buffer, &self.system_buffer].map(|buffer|
@@ -277,7 +233,7 @@ impl AudioMixerRingBuffer {
         // Pad a lagging role only once the other is a full second past this window. Capture
         // sources differ in delivery latency (150-330 ms measured on PipeWire), and padding sooner
         // zero-filled the window and then discarded the real samples when they arrived.
-        if !flush && ends[0].min(ends[1]) < end && ends[0].max(ends[1]) < end + LINUX_MAX_STREAM_LEAD_SAMPLES {
+        if !flush && ends[0].min(ends[1]) < end && ends[0].max(ends[1]) < end + MAX_STREAM_LEAD_SAMPLES {
             return None;
         }
         let take = |buffer: &mut VecDeque<PositionedAudio>| {
@@ -306,64 +262,6 @@ impl AudioMixerRingBuffer {
         self.mic_dropped_samples = 0;
         self.system_dropped_samples = 0;
         dropped
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    fn can_mix(&self) -> bool {
-        self.mic_buffer.len() >= self.window_size_samples ||
-        self.system_buffer.len() >= self.window_size_samples
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    fn extract_window(&mut self) -> Option<(Vec<f32>, Vec<f32>)> {
-        if !self.can_mix() {
-            return None;
-        }
-
-        // Extract mic window with zero-padding for incomplete buffers
-        // Zero-padding (silence) is preferred over last-sample-hold to prevent artifacts
-
-        // Extract mic window (or pad with zeros if insufficient data)
-        let mic_window = if self.mic_buffer.len() >= self.window_size_samples {
-            // Enough mic data - drain window
-            self.mic_buffer.drain(0..self.window_size_samples).collect()
-        } else if !self.mic_buffer.is_empty() {
-            // Some mic data but not enough - consume all + pad with zeros
-            let available: Vec<f32> = self.mic_buffer.drain(..).collect();
-            let mut padded = Vec::with_capacity(self.window_size_samples);
-            padded.extend_from_slice(&available);
-
-            // Use zero-padding (silence) to prevent repetition artifacts
-            // Zero-padding is inaudible at 48kHz sample rate
-            padded.resize(self.window_size_samples, 0.0);
-
-            padded
-        } else {
-            // No mic data - return silence
-            vec![0.0; self.window_size_samples]
-        };
-
-        // Extract system window (or pad with zeros if insufficient data)
-        let sys_window = if self.system_buffer.len() >= self.window_size_samples {
-            // Enough system data - drain window
-            self.system_buffer.drain(0..self.window_size_samples).collect()
-        } else if !self.system_buffer.is_empty() {
-            // Some system data but not enough - consume all + pad with zeros
-            let available: Vec<f32> = self.system_buffer.drain(..).collect();
-            let mut padded = Vec::with_capacity(self.window_size_samples);
-            padded.extend_from_slice(&available);
-
-            // Use zero-padding (silence) to prevent repetition artifacts
-            // Zero-padding is inaudible at 48kHz sample rate
-            padded.resize(self.window_size_samples, 0.0);
-
-            padded
-        } else {
-            // No system data - return silence
-            vec![0.0; self.window_size_samples]
-        };
-
-        Some((mic_window, sys_window))
     }
 
 }
@@ -449,7 +347,6 @@ pub struct AudioCapture {
     high_pass_filter: Arc<std::sync::Mutex<Option<HighPassFilter>>>,
     // EBU R128 normalizer for microphone audio (per-device, stateful)
     normalizer: Arc<std::sync::Mutex<Option<LoudnessNormalizer>>>,
-    #[cfg(target_os = "linux")]
     fallback_clock: Arc<std::sync::Mutex<(Option<f64>, u64)>>,
 }
 
@@ -604,7 +501,6 @@ impl AudioCapture {
         };
 
         Self {
-            #[cfg(target_os = "linux")]
             fallback_clock: Arc::new(std::sync::Mutex::new((None, 0))),
             device,
             state,
@@ -628,15 +524,13 @@ impl AudioCapture {
     pub fn process_audio_data(&self, data: &[f32]) {
         self.process_audio_data_with_timestamp(data, None);
     }
-
-    #[cfg(target_os = "linux")]
     pub(super) fn process_audio_data_at(&self, data: &[f32], timestamp: f64) {
         self.process_audio_data_with_timestamp(data, Some(timestamp));
     }
 
     fn process_audio_data_with_timestamp(&self, data: &[f32], timestamp: Option<f64>) {
         // Check if still recording
-        if !self.state.is_recording() || (cfg!(target_os = "linux") && self.state.is_paused()) {
+        if !self.state.is_recording() || (self.state.is_paused()) {
             return;
         }
 
@@ -854,9 +748,6 @@ impl AudioCapture {
         // }
 
         // Use global recording timestamp for proper synchronization
-        #[cfg(not(target_os = "linux"))]
-        let timestamp = timestamp.unwrap_or_else(|| self.state.get_recording_duration().unwrap_or(0.0));
-        #[cfg(target_os = "linux")]
         let timestamp = timestamp.unwrap_or_else(|| {
             // ALSA callback jitter must not become gaps in its single-role recording.
             let mut clock = self.fallback_clock.lock().unwrap();
@@ -1111,13 +1002,9 @@ impl AudioPipeline {
                     if self.last_summary_time.elapsed() >= std::time::Duration::from_secs(60) {
                         self.emit_log_summary(false);
                     }
-
-                    #[cfg(target_os = "linux")]
                     self.ring_buffer.add_samples_at(chunk.device_type, chunk.data,
                         (chunk.timestamp * self.sample_rate as f64).round().max(0.0) as u64);
-                    #[cfg(not(target_os = "linux"))]
-                    self.ring_buffer.add_samples(chunk.device_type, chunk.data);
-                    self.mix_ready(false, chunk.timestamp);
+                    self.mix_ready(false);
 
                 }
                 Ok(None) => break,
@@ -1131,15 +1018,11 @@ impl AudioPipeline {
         Ok(())
     }
 
-    fn mix_ready(&mut self, flush: bool, timestamp: f64) {
+    fn mix_ready(&mut self, flush: bool) {
         loop {
-            #[cfg(target_os = "linux")]
             let window = self.ring_buffer.extract_aligned(flush);
-            #[cfg(not(target_os = "linux"))]
-            let window = { let _ = flush; self.ring_buffer.extract_window() };
             let Some((mic, system)) = window else { break; };
-            #[cfg(target_os = "linux")]
-            let timestamp = { let _ = timestamp; (self.ring_buffer.position.unwrap() - mic.len() as u64) as f64 / self.sample_rate as f64 };
+            let timestamp = (self.ring_buffer.position.unwrap() - mic.len() as u64) as f64 / self.sample_rate as f64;
             self.emit_mixed_window(&mic, &system, timestamp);
         }
     }
@@ -1214,8 +1097,7 @@ impl AudioPipeline {
     }
 
     fn flush_remaining_audio(&mut self) -> Result<()> {
-        #[cfg(target_os = "linux")]
-        self.mix_ready(true, 0.0);
+        self.mix_ready(true);
         let mic_result = self.mic_vad.flush();
         self.dispatch_segments(mic_result, DeviceType::Microphone, VadOperation::Flush);
         let system_result = self.system_vad.flush();

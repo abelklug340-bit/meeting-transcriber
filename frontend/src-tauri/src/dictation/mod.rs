@@ -310,6 +310,7 @@ fn begin(app: &AppHandle) -> Option<Listening> {
         raw: debug_audio::start().then(|| Arc::new(Mutex::new(Vec::new()))),
         facts: Arc::new(Mutex::new(Facts::default())),
         armed: armed.clone(),
+        interrupted: Arc::new(AtomicBool::new(false)),
         priority: Arc::new(AtomicU8::new(PRIORITY_UNKNOWN)),
     };
     let (stream, mic) = match open_microphone(&recording) {
@@ -320,28 +321,18 @@ fn begin(app: &AppHandle) -> Option<Listening> {
             return None;
         }
     };
-    overlay::show_pill(app, "listening", "Listening");
     let settings = crate::hotkeys::settings();
     if settings.chimes {
-        // The sound plays alongside: nothing waits for it. Audio is kept from
-        // the moment the sound has ended, so the sound itself is never transcribed.
+        overlay::show_pill(app, "working", "Preparing microphone");
         let chime = sound::chime(settings.chime_style, true);
-        let chime_ms = chime.len() as u64 * 1000 / sound::CHIME_RATE as u64;
-        let (started_tx, started_rx) = mpsc::channel::<()>();
-        play_alongside(chime, Some(started_tx));
-        let arm_later = armed.clone();
-        let spawned = std::thread::Builder::new().name("spoken-arm".into()).spawn(move || {
-            // If the speaker never starts, still begin listening.
-            let _ = started_rx.recv_timeout(Duration::from_millis(250));
-            std::thread::sleep(Duration::from_millis(chime_ms + CHIME_TAIL_MS));
-            arm_later.store(true, Ordering::SeqCst);
-        });
-        if spawned.is_err() {
-            armed.store(true, Ordering::SeqCst);
-        }
-    } else {
-        armed.store(true, Ordering::SeqCst);
+        let duration = Duration::from_millis(chime.len() as u64 * 1000 / sound::CHIME_RATE as u64 + CHIME_TAIL_MS);
+        let (started, playback) = mpsc::channel();
+        play_alongside(chime, Some(started));
+        let _ = playback.recv_timeout(Duration::from_millis(250));
+        std::thread::sleep(duration);
     }
+    armed.store(true, Ordering::SeqCst);
+    overlay::show_pill(app, "listening", "Listening");
     let rate = mic.rate;
     let meter = Arc::new(AtomicBool::new(true));
     start_meter(app.clone(), Arc::downgrade(&buffer), rate, meter.clone());
@@ -381,7 +372,8 @@ fn finish(app: &AppHandle, session: Listening) {
     drop(_stream);
     // The microphone is closed, so these are final.
     let facts = recording.facts.lock().map(|facts| facts.clone()).unwrap_or_default();
-    let audio_note = facts.warning();
+    let interrupted = recording.interrupted.load(Ordering::Acquire);
+    let audio_note = if interrupted { Some("Microphone interrupted before release".into()) } else { facts.warning() };
     let mut audio_facts = mic.lines(&recording);
     audio_facts.extend(facts.lines());
     log::info!("Dictation audio: {}", audio_facts.join("; "));
@@ -392,6 +384,10 @@ fn finish(app: &AppHandle, session: Listening) {
     let raw: &[f32] = raw.as_deref().unwrap_or(&[]);
     let channels = mic.channels;
     let short = buffer.lock().map_or(true, |b| (b.len() as f32) < MIN_SECONDS * rate as f32);
+    if short && interrupted {
+        overlay::flash_pill(app, "error", "Microphone interrupted", 3500);
+        return;
+    }
     if short {
         overlay::hide(app);
         return;
@@ -409,8 +405,7 @@ fn finish(app: &AppHandle, session: Listening) {
     let rest = &samples[covered..];
     let rest = rest[..sound::trim_trailing_quiet(rest, rate)].to_vec();
     let rest_seconds = rest.len() as f32 / rate as f32;
-    // A sliver after the last pause holds no words.
-    let text = if !parts.is_empty() && rest_seconds < 0.3 {
+    let text = if !parts.is_empty() && rest.is_empty() {
         Ok(String::new())
     } else if !parts.is_empty() && rest_seconds < SHORT_TAIL_SECONDS {
         // Hear a short tail together with the piece before it, in place of that piece.
@@ -469,21 +464,19 @@ fn finish(app: &AppHandle, session: Listening) {
 
     timing.transcribe_ms = released.elapsed().as_millis() as u32;
     let settings = crate::hotkeys::settings();
-    let mut text = crate::hotkeys::apply_vocabulary(&text);
+    let recognised = text;
+    let mut text = crate::hotkeys::apply_vocabulary(&recognised);
     if settings.dictation_tidy {
-        text = spoken_input::text::tidy(&text);
+        text = spoken_input::text::tidy_with_edit_commands(&text, settings.dictation_edit_commands);
     }
     // What was recognised, kept when the clean-up changes it, and what the clean-up did.
-    let mut as_spoken = None;
     let mut rewrite_note = None;
     if AI_REWRITE && settings.dictation_polish {
         let rewrite_started = Instant::now();
         match tauri::async_runtime::block_on(polish(app, &text)) {
             Ok(polished) => {
                 let polished = crate::hotkeys::apply_vocabulary(&polished);
-                if polished != text {
-                    as_spoken = Some(std::mem::replace(&mut text, polished));
-                }
+                text = polished;
                 rewrite_note = Some("used".to_string());
             }
             Err(reason) => {
@@ -508,7 +501,11 @@ fn finish(app: &AppHandle, session: Listening) {
         return;
     }
 
-    let pasted = paste(&text);
+    let pasted = if interrupted {
+        Err("Microphone interrupted".into())
+    } else {
+        paste(&text)
+    };
     timing.wait_ms = released.elapsed().as_millis() as u32;
     log::info!(
         "Dictation timing: {} ms of speech, {} ms wait ({} ms recognising, {} ms rewriting)",
@@ -520,7 +517,7 @@ fn finish(app: &AppHandle, session: Listening) {
             text: &text,
             pasted: pasted.is_ok(),
             timing,
-            original: as_spoken,
+            original: (recognised != text).then_some(recognised),
             rewrite: rewrite_note,
             capture: Some(audio_facts.join("\n")),
             capture_note: audio_note,
@@ -531,6 +528,7 @@ fn finish(app: &AppHandle, session: Listening) {
     debug_audio::save(app, id, kept);
     match pasted {
         Ok(()) => {
+            let _ = tauri::Emitter::emit_to(app, "main", "dictation-inserted", ());
             overlay::flash_pill(app, "done", "", 650);
             if settings.chimes {
                 play_alongside(sound::chime(settings.chime_style, false), None);
@@ -538,7 +536,13 @@ fn finish(app: &AppHandle, session: Listening) {
         }
         Err(error) => {
             log::error!("Dictation could not paste: {}", error);
-            overlay::flash_pill(app, "error", "Text is on the clipboard. Paste it yourself.", 3500);
+            let message = match (interrupted, settings.dictation_history) {
+                (true, true) => "Microphone interrupted. Partial text is in Recent dictations.",
+                (true, false) => "Microphone interrupted. Please dictate again.",
+                (false, true) => "Could not insert text. Copy it from Recent dictations.",
+                (false, false) => "Could not insert text into this app.",
+            };
+            overlay::flash_pill(app, "error", message, 4500);
         }
     }
 }
@@ -647,56 +651,18 @@ async fn transcribe(samples: Vec<f32>, rate: u32) -> Result<String, String> {
     Ok(parts.join(" "))
 }
 
-/// Put the text on the clipboard, send the paste keystroke, then put back
-/// whatever text was on the clipboard before.
+/// Insert text without taking ownership of the user's clipboard or restoring a
+/// stale item over a copy made in another app.
 fn paste(text: &str) -> Result<(), String> {
-    // Wait for the dictation key to be released, so a held modifier does not
-    // turn the paste into a different shortcut.
     let waited = Instant::now();
     while spoken_input::keys_down() > 0 && waited.elapsed() < Duration::from_millis(800) {
         std::thread::sleep(Duration::from_millis(10));
     }
-
-    let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-    // What the user had copied. If an earlier paste has not put it back yet,
-    // that earlier copy is the real one, not our own dictated text.
-    let turn = PASTE_TURN.fetch_add(1, Ordering::SeqCst) + 1;
-    let previous = match CLIPBOARD_TO_RESTORE.lock() {
-        Ok(mut waiting) => waiting.take().or_else(|| clipboard.get_text().ok()),
-        Err(_) => clipboard.get_text().ok(),
-    };
-    // A trailing space keeps one dictation from running into the next.
-    clipboard.set_text(format!("{text} ")).map_err(|e| e.to_string())?;
-    std::thread::sleep(Duration::from_millis(PASTE_SETTLE_MS));
-    spoken_input::send_paste()?;
-    if let Some(previous) = previous {
-        if let Ok(mut waiting) = CLIPBOARD_TO_RESTORE.lock() {
-            *waiting = Some(previous);
-        }
-        // Put the clipboard back in the background, after the other
-        // application has had time to read it. Nothing waits for this.
-        let _ = std::thread::Builder::new().name("spoken-clipboard".into()).spawn(move || {
-            std::thread::sleep(Duration::from_millis(CLIPBOARD_RESTORE_MS));
-            if PASTE_TURN.load(Ordering::SeqCst) != turn {
-                return; // a newer paste now owns the clipboard
-            }
-            let previous = CLIPBOARD_TO_RESTORE.lock().ok().and_then(|mut waiting| waiting.take());
-            if let (Some(previous), Ok(mut clipboard)) = (previous, arboard::Clipboard::new()) {
-                let _ = clipboard.set_text(previous);
-            }
-        });
-    }
-    Ok(())
+    spoken_input::insert_text(&format!("{text} "))
 }
 
-/// How long the clipboard holds the dictated text before Ctrl+V is sent.
-const PASTE_SETTLE_MS: u64 = 30;
-/// How long the other application gets to read the clipboard before it is put back.
-const CLIPBOARD_RESTORE_MS: u64 = 400;
 /// Extra time after the start sound before audio is kept, for speaker delay.
 const CHIME_TAIL_MS: u64 = 40;
-static PASTE_TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static CLIPBOARD_TO_RESTORE: Mutex<Option<String>> = Mutex::new(None);
 
 const PRIORITY_UNKNOWN: u8 = 0;
 const PRIORITY_RAISED: u8 = 1;
@@ -711,6 +677,7 @@ struct Recording {
     facts: Arc<Mutex<Facts>>,
     /// Audio is kept from the moment this is set (after the start sound).
     armed: Arc<AtomicBool>,
+    interrupted: Arc<AtomicBool>,
     /// Whether the audio thread's priority could be raised.
     priority: Arc<AtomicU8>,
 }
@@ -748,6 +715,7 @@ struct Feed {
     raw: Option<Arc<Mutex<Vec<f32>>>>,
     facts: Arc<Mutex<Facts>>,
     armed: Arc<AtomicBool>,
+    interrupted: Arc<AtomicBool>,
     priority: Arc<AtomicU8>,
     started: bool,
     first: Option<cpal::StreamInstant>,
@@ -761,6 +729,7 @@ impl Feed {
             raw: recording.raw.clone(),
             facts: recording.facts.clone(),
             armed: recording.armed.clone(),
+            interrupted: recording.interrupted.clone(),
             priority: recording.priority.clone(),
             started: false,
             first: None,
@@ -799,7 +768,11 @@ fn build_stream(
     format: cpal::SampleFormat,
     mut feed: Feed,
 ) -> Result<cpal::Stream, String> {
-    let on_error = |error| log::error!("Dictation microphone error: {}", error);
+    let interrupted = feed.interrupted.clone();
+    let on_error = move |error| {
+        interrupted.store(true, Ordering::Release);
+        log::error!("Dictation microphone error: {error}");
+    };
     match format {
         cpal::SampleFormat::F32 => device.build_input_stream(
             config,

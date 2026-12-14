@@ -252,6 +252,9 @@ pub fn send_paste() -> Result<(), String> {
     platform::send_paste()
 }
 
+/// Insert Unicode text into the focused application without replacing its clipboard.
+pub fn insert_text(text: &str) -> Result<(), String> { platform::insert_text(text) }
+
 /// Give the calling thread the priority an audio thread needs, on systems
 /// where it has to be asked for. Call it from the microphone callback
 /// itself. Returns whether the priority was raised.

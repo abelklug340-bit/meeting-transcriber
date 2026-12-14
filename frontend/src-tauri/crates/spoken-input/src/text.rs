@@ -240,7 +240,11 @@ fn is_spoken_opener(text: &str, spans: &[(usize, usize)], lower: &[String], k: u
 /// Tidies dictated speech: drops "um" and "uh", collapses stuttered words
 /// ("the the"), and applies "scratch that". Never rewords anything else.
 pub fn tidy(text: &str) -> String {
-    let text = drop_scratched(text);
+    tidy_with_edit_commands(text, false)
+}
+
+pub fn tidy_with_edit_commands(text: &str, edits: bool) -> String {
+    let text = if edits { drop_scratched(text) } else { text.to_owned() };
     let spans = word_spans(&text);
     let lower: Vec<String> = spans.iter().map(|&(s, e)| text[s..e].to_lowercase()).collect();
 
@@ -256,8 +260,8 @@ pub fn tidy(text: &str) -> String {
         let starts_sentence = before_word.is_empty()
             || before_word.chars().last().map_or(false, is_sentence_end)
             || previous_removed_at_start;
-        let is_filler = FILLERS.contains(&lower[k].as_str())
-            || (starts_sentence && is_spoken_opener(&text, &spans, &lower, k));
+        let is_filler = (FILLERS.contains(&lower[k].as_str()) && !text[start..end].chars().all(char::is_uppercase) && (lower[k] != "er" || edits))
+            || (edits && starts_sentence && is_spoken_opener(&text, &spans, &lower, k));
         let is_stutter = k + 1 < spans.len()
             && lower[k] == lower[k + 1]
             && gap_is_soft
@@ -287,7 +291,8 @@ pub fn tidy(text: &str) -> String {
     }
     out.push_str(&text[copied.min(text.len())..]);
 
-    let tidy = merge_afterthoughts(&merge_corrections(&drop_repeats(&normalise(&out))));
+    let tidy = normalise(&out);
+    let tidy = if edits { merge_afterthoughts(&merge_corrections(&drop_repeats(&tidy))) } else { tidy };
     let mut result = String::with_capacity(tidy.len());
     match tidy.char_indices().find(|(_, ch)| ch.is_alphabetic()) {
         Some((index, _)) => {
@@ -678,23 +683,6 @@ pub fn join_pieces(pieces: &[String], names: &[String]) -> String {
 /// The writing styles dictation can use. "standard" leaves the text alone.
 pub const STYLES: [&str; 4] = ["standard", "professional", "casual", "very-casual"];
 
-/// Spoken shortenings and what they are written as in professional text.
-const SPOKEN_SHORT: [(&str, &str); 13] = [
-    ("gonna", "going to"),
-    ("wanna", "want to"),
-    ("gotta", "got to"),
-    ("kinda", "kind of"),
-    ("sorta", "sort of"),
-    ("lemme", "let me"),
-    ("gimme", "give me"),
-    ("dunno", "do not know"),
-    ("yeah", "yes"),
-    ("yep", "yes"),
-    ("yup", "yes"),
-    ("nope", "no"),
-    ("cuz", "because"),
-];
-
 /// Where each sentence starts: the first letter of the text and of whatever
 /// follows a full stop, question mark or exclamation mark.
 fn sentence_starts(text: &str) -> Vec<usize> {
@@ -715,8 +703,7 @@ fn sentence_starts(text: &str) -> Vec<usize> {
 
 /// Shapes dictated text to a writing style with fixed rules, so it can never
 /// invent anything:
-/// - "professional" writes out spoken shortenings ("gonna" becomes "going
-///   to"), starts every sentence with a capital and ends with punctuation;
+/// - "professional" starts sentences with a capital and adds closing punctuation;
 /// - "casual" drops the full stop at the very end, as in a chat message;
 /// - "very-casual" also starts sentences in lower case (never "I").
 /// Any other style returns the text unchanged.
@@ -727,22 +714,7 @@ pub fn apply_style(text: &str, style: &str) -> String {
     }
     match style {
         "professional" => {
-            let mut out = String::with_capacity(trimmed.len() + 8);
-            let mut last = 0;
-            for (start, end) in word_spans(trimmed) {
-                let word = &trimmed[start..end];
-                let lower = word.to_lowercase();
-                if let Some((_, written)) = SPOKEN_SHORT.iter().find(|(spoken, _)| *spoken == lower) {
-                    out.push_str(&trimmed[last..start]);
-                    if word.chars().next().is_some_and(char::is_uppercase) {
-                        push_capitalised(&mut out, written);
-                    } else {
-                        out.push_str(written);
-                    }
-                    last = end;
-                }
-            }
-            out.push_str(&trimmed[last..]);
+            let out = trimmed;
             let starts = sentence_starts(&out);
             let mut styled = String::with_capacity(out.len() + 1);
             let mut last = 0;
@@ -985,6 +957,15 @@ pub fn rewrite_keeps_words(original: &str, rewrite: &str) -> Result<(), String> 
 
 #[cfg(test)]
 mod tests {
+    fn with_edits(s: &str) -> String { super::tidy_with_edit_commands(s, true) }
+
+    #[test]
+    fn default_cleanup_preserves_clauses_negations_and_initials() {
+        for s in ["I want two policies, no new policies.", "I went to the ER last night.", "Do not scratch that number off the form."] {
+            assert_eq!(super::tidy(s), s);
+        }
+    }
+
     #[test]
     fn titles_before_names() {
         assert_eq!(add_punctuation("Hello, misses Schultz."), "Hello, Mrs. Schultz.");
@@ -997,9 +978,9 @@ mod tests {
 
     #[test]
     fn handles_text_shaped_like_the_speech_model_writes_it() {
-        assert_eq!(tidy("We need four chairs. No five chairs for the meeting room."), "We need five chairs for the meeting room.");
-        assert_eq!(tidy("Book the room for Thursday. No wait. Friday."), "Book the room for Friday.");
-        assert_eq!(tidy("Yesterday I bought a ladder, a six foot ladder."), "Yesterday I bought a six foot ladder.");
+        assert_eq!(with_edits("We need four chairs. No five chairs for the meeting room."), "We need five chairs for the meeting room.");
+        assert_eq!(with_edits("Book the room for Thursday. No wait. Friday."), "Book the room for Friday.");
+        assert_eq!(with_edits("Yesterday I bought a ladder, a six foot ladder."), "Yesterday I bought a six foot ladder.");
         assert_eq!(add_punctuation("My flight lands at four thirty and the hotel is an hour away."), "My flight lands at 4:30 and the hotel is an hour away.");
         assert_eq!(add_punctuation("We open at seven forty five on weekdays."), "We open at 7:45 on weekdays.");
         assert_eq!(add_punctuation("Bring milk, eggs, And bread"), "Bring milk, eggs, and bread.");
@@ -1010,7 +991,7 @@ mod tests {
             "I packed a ladder, a drill and a level.",
             "She looked at four thirty houses in a week.",
         ] {
-            assert_eq!(add_punctuation(&tidy(kept)), kept);
+            assert_eq!(add_punctuation(&with_edits(kept)), kept);
         }
     }
 
@@ -1031,9 +1012,9 @@ mod tests {
 
     #[test]
     fn corrections_keep_the_last_version_and_never_ordinary_words() {
-        assert_eq!(tidy("we need four chairs no five chairs"), "We need five chairs");
-        assert_eq!(tidy("book the room for Thursday no wait Friday"), "Book the room for Friday");
-        assert_eq!(tidy("give it to the sales team I mean the support team"), "Give it to the support team");
+        assert_eq!(with_edits("we need four chairs no five chairs"), "We need five chairs");
+        assert_eq!(with_edits("book the room for Thursday no wait Friday"), "Book the room for Friday");
+        assert_eq!(with_edits("give it to the sales team I mean the support team"), "Give it to the support team");
         for kept in [
             "There is no parking no shade and no water at the site",
             "She said no actually she said no twice",
@@ -1041,15 +1022,15 @@ mod tests {
             "I mean it when I say the deadline is firm",
             "Send it to Maria Lopez and Maria Chen",
         ] {
-            assert_eq!(tidy(kept), kept);
+            assert_eq!(with_edits(kept), kept);
         }
     }
 
     #[test]
     fn afterthoughts_join_only_a_bare_description() {
-        assert_eq!(tidy("she adopted a dog. a small brown dog"), "She adopted a small brown dog.");
-        assert_eq!(tidy("He bought a car. A week later he sold it"), "He bought a car. A week later he sold it");
-        assert_eq!(tidy("I painted the fence. The old fence was grey"), "I painted the fence. The old fence was grey");
+        assert_eq!(with_edits("she adopted a dog. a small brown dog"), "She adopted a small brown dog.");
+        assert_eq!(with_edits("He bought a car. A week later he sold it"), "He bought a car. A week later he sold it");
+        assert_eq!(with_edits("I painted the fence. The old fence was grey"), "I painted the fence. The old fence was grey");
     }
 
     #[test]
@@ -1073,13 +1054,13 @@ mod tests {
 
     #[test]
     fn restarts_and_doubles_left_by_fillers_are_collapsed() {
-        assert_eq!(tidy("we need to we need to move the meeting"), "We need to move the meeting");
-        assert_eq!(tidy("I think we should uh I think we should hire a driver"), "I think we should hire a driver");
-        assert_eq!(tidy("I need it for the uh the board meeting"), "I need it for the board meeting");
-        assert_eq!(tidy("We need to, we need to go. It was fine."), "We need to go. It was fine.");
+        assert_eq!(with_edits("we need to we need to move the meeting"), "We need to move the meeting");
+        assert_eq!(with_edits("I think we should uh I think we should hire a driver"), "I think we should hire a driver");
+        assert_eq!(with_edits("I need it for the uh the board meeting"), "I need it for the board meeting");
+        assert_eq!(with_edits("We need to, we need to go. It was fine."), "We need to go. It was fine.");
         // Numbers said twice and a repeat across a sentence end are kept.
-        assert_eq!(tidy("the code is 4 4 7"), "The code is 4 4 7");
-        assert_eq!(tidy("We agreed. We agreed on the price."), "We agreed. We agreed on the price.");
+        assert_eq!(with_edits("the code is 4 4 7"), "The code is 4 4 7");
+        assert_eq!(with_edits("We agreed. We agreed on the price."), "We agreed. We agreed on the price.");
     }
 
     #[test]
@@ -1112,7 +1093,7 @@ mod tests {
         assert_eq!(apply_style(said, "standard"), said);
         assert_eq!(
             apply_style(said, "professional"),
-            "Yes I'm going to send it over today. It's kind of late but we want to close."
+            "Yeah I'm gonna send it over today. It's kinda late but we wanna close."
         );
         assert_eq!(apply_style("Sounds good. See you at 3.", "casual"), "Sounds good. See you at 3");
         assert_eq!(apply_style("Sounds good. See you at 3.", "very-casual"), "sounds good. see you at 3");
@@ -1143,7 +1124,7 @@ mod tests {
     #[test]
     fn spoken_openers_are_dropped_from_longer_sentences_only() {
         assert_eq!(
-            tidy("So a couple of days ago I went to the office. Now the only odd thing was the door. Well, I think it went fine today."),
+            with_edits("So a couple of days ago I went to the office. Now the only odd thing was the door. Well, I think it went fine today."),
             "A couple of days ago I went to the office. The only odd thing was the door. I think it went fine today."
         );
         for kept in [
@@ -1155,7 +1136,7 @@ mod tests {
             "I said so, and now we wait for the client.",
             "So that they can compare both of the plans, send two quotes.",
         ] {
-            assert_eq!(tidy(kept), kept);
+            assert_eq!(with_edits(kept), kept);
         }
     }
 
@@ -1194,25 +1175,25 @@ mod tests {
 
     #[test]
     fn tidy_drops_fillers() {
-        assert_eq!(tidy("So, um, I think we should, uh, send it Friday."), "I think we should, send it Friday.");
-        assert_eq!(tidy("Um, hello there."), "Hello there.");
-        assert_eq!(tidy("Uh um okay. Um, the price is fine."), "Okay. The price is fine.");
-        assert_eq!(tidy("I think so, um."), "I think so.");
+        assert_eq!(with_edits("So, um, I think we should, uh, send it Friday."), "I think we should, send it Friday.");
+        assert_eq!(with_edits("Um, hello there."), "Hello there.");
+        assert_eq!(with_edits("Uh um okay. Um, the price is fine."), "Okay. The price is fine.");
+        assert_eq!(with_edits("I think so, um."), "I think so.");
     }
 
     #[test]
     fn tidy_collapses_stutters_but_not_emphasis() {
-        assert_eq!(tidy("The the quote is is ready."), "The quote is ready.");
-        assert_eq!(tidy("I, I, I can do Tuesday."), "I can do Tuesday.");
-        assert_eq!(tidy("It was very very good and he had had enough."), "It was very very good and he had had enough.");
-        assert_eq!(tidy("Call 5 5 5 0 1 0 0."), "Call 5 5 5 0 1 0 0.");
+        assert_eq!(with_edits("The the quote is is ready."), "The quote is ready.");
+        assert_eq!(with_edits("I, I, I can do Tuesday."), "I can do Tuesday.");
+        assert_eq!(with_edits("It was very very good and he had had enough."), "It was very very good and he had had enough.");
+        assert_eq!(with_edits("Call 5 5 5 0 1 0 0."), "Call 5 5 5 0 1 0 0.");
     }
 
     #[test]
     fn scratch_that_drops_the_sentence() {
-        assert_eq!(tidy("Send it Monday. Actually make it Friday, scratch that. Send it Tuesday."), "Send it Monday. Send it Tuesday.");
-        assert_eq!(tidy("Tell him no. Scratch that. Tell him yes."), "Tell him yes.");
-        assert_eq!(tidy("Wrong start scratch that right start."), "Right start.");
+        assert_eq!(with_edits("Send it Monday. Actually make it Friday, scratch that. Send it Tuesday."), "Send it Monday. Send it Tuesday.");
+        assert_eq!(with_edits("Tell him no. Scratch that. Tell him yes."), "Tell him yes.");
+        assert_eq!(with_edits("Wrong start scratch that right start."), "Right start.");
     }
 
     #[test]
@@ -1223,9 +1204,9 @@ mod tests {
             "Is that right? Yes!",
             "",
         ] {
-            assert_eq!(tidy(text), text);
+            assert_eq!(with_edits(text), text);
         }
-        assert_eq!(tidy("um"), "");
-        assert_eq!(tidy("café déjà vu, um, très bien"), "Café déjà vu, très bien");
+        assert_eq!(with_edits("um"), "");
+        assert_eq!(with_edits("café déjà vu, um, très bien"), "Café déjà vu, très bien");
     }
 }

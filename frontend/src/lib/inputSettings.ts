@@ -11,6 +11,7 @@ export interface InputSettings {
   dictationKeys: number[];
   dictationMode: 'hold' | 'toggle';
   dictationTidy: boolean;
+  dictationEditCommands?: boolean;
   dictationPolish: boolean;
   dictationPunctuation: boolean;
   dictationSpokenPunctuation: boolean;

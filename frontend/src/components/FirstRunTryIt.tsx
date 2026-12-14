@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import { ArrowRight, BookA, Briefcase, Check, Lock, Mic, ShieldCheck, Users } from 'lucide-react';
 import { getInputState, InputState, openInputPermissionSettings, saveInputSettings } from '@/lib/inputSettings';
 import {
@@ -90,6 +91,7 @@ export function FirstRunTryIt() {
   const [step, setStep] = useState<Step>('profile');
   const [input, setInput] = useState<InputState | null>(null);
   const [text, setText] = useState('');
+  const [inserted, setInserted] = useState(false);
   const [held, setHeld] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -178,7 +180,15 @@ export function FirstRunTryIt() {
   const keyName = input?.dictationKeyName || 'your key';
   const hasKey = (input?.settings.dictationKeys.length ?? 0) > 0;
   const needsPermission = input?.platform === 'macos' && !input.permissionGranted;
-  const worked = text.trim().length > 0;
+  useEffect(() => {
+    if (!open || step !== 'dictate') return;
+    let active = true;
+    const subscription = listen('dictation-inserted', () => {
+      if (active && document.hasFocus() && document.activeElement === box.current) setInserted(true);
+    });
+    return () => { active = false; void subscription.then(unlisten => unlisten()).catch(() => {}); };
+  }, [open, step]);
+  const worked = inserted && text.trim().length > 0;
   const stepIndex = step === 'profile' ? 0 : step === 'dictate' ? 1 : 2;
 
   return (

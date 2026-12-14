@@ -84,6 +84,15 @@ def judge(said: str, ideal: str, got: str) -> tuple[str, str]:
     lost = wanted - written
     if lost:
         return "lost", "lost: " + " ".join(sorted(lost))
+    def in_order(needed: list[str], available: list[str]) -> bool:
+        remaining = iter(available)
+        return all(any(candidate == word for candidate in remaining) for word in needed)
+    # The approved ideal can fold a spoken afterthought back into an earlier
+    # clause. Keeping the original sequence verbatim is always a safe result.
+    if words(got) not in (words(said), words(ideal)) and (
+        not in_order(words(ideal), words(got)) or not in_order(words(got), words(said))
+    ):
+        return "reordered", "word order changed"
     if words(got) != words(ideal):
         return "messy", "left in: " + " ".join(sorted((written - wanted).elements())) if written - wanted else "order differs"
     return ("exact", "") if got == ideal else ("punctuation", "")
@@ -110,11 +119,11 @@ def main() -> int:
         verdict, detail = judge(spoken, ideal, written.strip())
         tally[verdict] += 1
         by_kind.setdefault(kind, Counter())[verdict] += 1
-        if (args.show and verdict != "exact") or (args.strict and verdict in ("added", "lost")):
+        if (args.show and verdict != "exact") or (args.strict and verdict in ("added", "lost", "reordered")):
             print(f"[{verdict}] {kind}  {detail}\n   said : {spoken}\n   got  : {written}\n   ideal: {ideal}")
 
     total = len(cases)
-    kept = total - tally["added"] - tally["lost"]
+    kept = total - tally["added"] - tally["lost"] - tally["reordered"]
     clean = tally["punctuation"] + tally["exact"]
     name = args.name or (args.outputs.stem if args.outputs else "rules")
     print(f"\n{name}: {total} cases")

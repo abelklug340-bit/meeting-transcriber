@@ -1,0 +1,30 @@
+SpOken third-party notices
+
+Meetily is copyright its contributors and is distributed under the MIT license.
+https://github.com/Zackriya-Solutions/meetily
+
+NVIDIA Parakeet TDT 0.6B v2 and v3 speech model weights are licensed under
+CC BY 4.0. The ONNX exports and int8 quantizations used by SpOken were
+prepared by istupakov. Fast uses int8 and Accurate uses the v3 full-size
+export. Models are downloaded on request. CC-BY-4.0.txt contains the terms.
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx/tree/0bbb45a3365852604aef28b538a8f066f4ccaa85
+https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/tree/8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce
+
+OpenAI Whisper code and model weights are MIT licensed. Source Sans 3 is
+distributed under the SIL Open Font License. See Whisper-MIT.txt and Source-Sans-OFL.txt.
+https://github.com/openai/whisper
+https://github.com/adobe-fonts/source-sans
+
+FFmpeg is a separate program used for local media conversion. Official
+Windows and Mac installer builds compile FFmpeg 8.0.4 without GPL or nonfree
+options. The ffmpeg-build directory contains the complete corresponding FFmpeg
+source archive, build script, license, build configuration and SHA-256 digests.
+https://ffmpeg.org/releases/ffmpeg-8.0.4.tar.xz
+https://ffmpeg.org/legal.html
+
+Development builds may instead use prebuilt GPL-enabled FFmpeg from the Meetily
+FFmpeg release. Run ffmpeg -buildconf and ffmpeg -L for that binary's configuration
+and terms. Use the shipping build script when creating installers for distribution.
+https://github.com/Zackriya-Solutions/ffmpeg-binaries/releases/tag/0.0.1

@@ -177,6 +177,7 @@ export function TranscriptRecovery({
                 <>
                   {/* Meeting Info */}
                   <div className="p-4 border-b bg-muted/50">
+                    {selectedMeeting.nativeOnly && <p className="text-sm">Found audio checkpoints on this computer. Recovery saves the audio and any available transcript. You can import the recovered audio to transcribe it again.</p>}
                     <h4 className="font-semibold">{selectedMeeting.title}</h4>
                     <p className="text-sm text-muted-foreground mt-1">
                       Started {new Date(selectedMeeting.startTime).toLocaleString()}

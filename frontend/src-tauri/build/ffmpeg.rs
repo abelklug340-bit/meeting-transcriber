@@ -23,10 +23,18 @@ pub fn ensure_ffmpeg_binary() {
     let binaries_dir = std::path::PathBuf::from(&manifest_dir).join("binaries");
     let binary_path = binaries_dir.join(&binary_name);
 
+    println!("cargo:rerun-if-env-changed=SPOKEN_BUILT_FFMPEG_SHA256");
+    println!("cargo:rerun-if-changed={}", binary_path.display());
+    if let Ok(expected) = std::env::var("SPOKEN_BUILT_FFMPEG_SHA256") {
+        assert!(digest_matches(&binary_path, &expected), "FFmpeg differs from the executable built from the pinned source");
+        return;
+    }
+    let url = get_ffmpeg_url_for_target(&target).expect("Unsupported FFmpeg platform");
+    let (_, binary_hash) = pins(&url);
     // Cache check: Skip download if binary exists and works
     if binary_path.exists() {
         println!("cargo:warning=🔍 Found cached FFmpeg binary: {}", binary_name);
-        if verify_ffmpeg_binary(&binary_path) {
+        if digest_matches(&binary_path, binary_hash) {
             println!("cargo:warning=✅ FFmpeg binary already cached and verified: {}", binary_name);
             return;
         } else {
@@ -49,7 +57,7 @@ pub fn ensure_ffmpeg_binary() {
             println!("cargo:warning=✅ FFmpeg binary downloaded successfully: {}", binary_name);
 
             // Verify downloaded binary works
-            if !verify_ffmpeg_binary(&binary_path) {
+            if !digest_matches(&binary_path, binary_hash) {
                 panic!("⚠️  Downloaded FFmpeg binary verification failed!");
             }
         }
@@ -110,6 +118,9 @@ fn download_and_extract_ffmpeg(
     println!("cargo:warning=📦 Downloaded to: {:?}", archive_path);
     println!("cargo:warning=📂 Extracting FFmpeg binary...");
 
+    if !digest_matches(&archive_path, pins(&url).0) {
+        return Err("Downloaded FFmpeg archive does not match the pinned SHA-256".into());
+    }
     // Extract binary (platform-specific)
     extract_ffmpeg_from_archive(&archive_path, target, output_path)?;
 
@@ -329,23 +340,21 @@ fn find_ffmpeg_in_extracted_dir(
     Err(format!("FFmpeg binary '{}' not found in extracted archive", executable_name))
 }
 
-/// Verify FFmpeg binary is functional (runs -version successfully)
-fn verify_ffmpeg_binary(path: &std::path::PathBuf) -> bool {
-    match std::process::Command::new(path)
-        .arg("-version")
-        .output()
-    {
-        Ok(output) => {
-            if output.status.success() {
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                if let Some(version_line) = stdout.lines().next() {
-                    println!("cargo:warning=✅ FFmpeg verification passed: {}", version_line);
-                }
-                true
-            } else {
-                false
-            }
-        }
-        Err(_) => false,
+/// SHA-256 of release 0.0.1 archives and the executable inside each archive.
+fn pins(url: &str) -> (&'static str, &'static str) {
+    match url.rsplit('/').next().unwrap_or("") {
+        "ffmpeg-8.0.1-essentials_build.zip" => ("e2aaeaa0fdbc397d4794828086424d4aaa2102cef1fb6874f6ffd29c0b88b673", "5af82a0d4fe2b9eae211b967332ea97edfc51c6b328ca35b827e73eac560dc0d"),
+        "ffmpeg-8.0.1.zip" => ("470e482f6e290eac92984ac12b2d67bad425b1e5269fd75fb6a3536c16e824e4", "430d60fbf419dab28daee9b679e7929a31ee9bae53f6e42e8ae26b725584290f"),
+        "ffmpeg-release-amd64-static.tar.xz" => ("abda8d77ce8309141f83ab8edf0596834087c52467f6badf376a6a2a4c87cf67", "e7e7fb30477f717e6f55f9180a70386c62677ef8a4d4d1a5d948f4098aa3eb99"),
+        "ffmpeg-release-arm64-static.tar.xz" => ("f4149bb2b0784e30e99bdda85471c9b5930d3402014e934a5098b41d0f7201b1", "6bb182d0d75d23028db82e9e4f723ca69b853d055698486e6984ddb2c06fb8ce"),
+        "ffmpeg80arm.zip" => ("0d4efcaf6a098430a708e0af694a84792938921fa126162787ae98c6151d7a95", "77d2c853f431318d55ec02676d9b2f185ebfdddb9f7677a251fbe453affe025a"),
+        _ => panic!("Missing FFmpeg digest for this target"),
     }
+}
+
+fn digest_matches(path: &std::path::Path, expected: &str) -> bool {
+    use sha2::{Digest, Sha256};
+    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    let mut hash = Sha256::new();
+    std::io::copy(&mut file, &mut hash).is_ok() && format!("{:x}", hash.finalize()) == expected
 }

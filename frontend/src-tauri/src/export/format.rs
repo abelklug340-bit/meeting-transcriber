@@ -223,6 +223,7 @@ pub fn build_markdown(
     length: &str,
     notes: Option<&str>,
     lines: &[Line],
+    include_transcript: bool,
 ) -> String {
     let mut out = format!("# {}\n\n", collapse_whitespace(title));
     out.push_str(&format!("- Date: {}\n", date));
@@ -237,6 +238,7 @@ pub fn build_markdown(
         Some(notes) => out.push_str(notes),
         None => out.push_str("_No notes have been written for this call yet._"),
     }
+    if !include_transcript { out.push('\n'); return out; }
     out.push_str("\n\n## Transcript\n\n");
     if lines.is_empty() {
         out.push_str("_No transcript._\n");
@@ -356,11 +358,11 @@ mod tests {
             Line { start_seconds: None, speaker: None, text: "Imported line" },
             Line { start_seconds: Some(12.0), speaker: Some("mic"), text: "   " },
         ];
-        let md = build_markdown("Acme  call", "2026-12-10", "Dana", "13 min", Some("**Outcome**\nGood."), &lines);
+        let md = build_markdown("Acme  call", "2026-12-10", "Dana", "13 min", Some("**Outcome**\nGood."), &lines, true);
         assert!(md.starts_with("# Acme call\n\n- Date: 2026-12-10\n- Agent: Dana\n- Length: 13 min\n\n## Notes\n\n**Outcome**\nGood.\n\n## Transcript\n\n"));
         assert!(md.contains("[00:03] **Dana:** Hello there\n\n[00:09] **Them:** Hi\n\nImported line\n\n"));
         assert!(!md.contains("[00:12]"));
-        let empty = build_markdown("T", "2026-12-10", "", "", None, &[]);
+        let empty = build_markdown("T", "2026-12-10", "", "", None, &[], true);
         assert!(empty.contains("_No notes have been written for this call yet._"));
         assert!(empty.contains("_No transcript._"));
         assert!(!empty.contains("Agent:"));

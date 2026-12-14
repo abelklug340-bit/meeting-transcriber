@@ -89,6 +89,7 @@ export function DictationHistory({
   const [editing, setEditing] = useState<number | null>(null)
   // The same box serves Fix and Report; this says which one is open.
   const [reporting, setReporting] = useState(false)
+  const [includeAudio, setIncludeAudio] = useState(false)
   const [draft, setDraft] = useState("")
   const [offers, setOffers] = useState<{ id: number; corrections: Correction[] } | null>(null)
 
@@ -140,6 +141,7 @@ export function DictationHistory({
       const saved = await invoke<SavedReport>("dictation_report_save", {
         report: {
           id: entry.id,
+          includeAudio: includeAudio && troubleshooting && kept.includes(entry.id),
           pasted: entry.text,
           shouldBe,
           asSpoken: entry.original ?? null,
@@ -164,7 +166,7 @@ export function DictationHistory({
 
   const openReport = (entry: Entry) => {
     setDraft(entry.text)
-    setReporting(true)
+    setIncludeAudio(false); setReporting(true)
     setEditing(entry.id)
     setOffers(null)
     setSharing(false)
@@ -226,13 +228,14 @@ export function DictationHistory({
                 {reporting && (
                   <p className="mt-1 text-xs text-gray-600">
                     Correct the text to what you actually said, then save.{" "}
-                    {kept.includes(entry.id)
-                      ? "This dictation's audio is still kept and goes into the report. "
-                      : "The audio is not kept, so the report holds the text only. "}
+                    {includeAudio && troubleshooting && kept.includes(entry.id) ? "Includes microphone audio. " : "Text only. "}
                     {sharing
                       ? "The report is saved on this computer and copied to the team folder."
                       : "The report stays on this computer until you send it."}
                   </p>
+                )}
+                {reporting && troubleshooting && kept.includes(entry.id) && (
+                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={includeAudio} onChange={e => setIncludeAudio(e.target.checked)} /> Include audio in this report</label>
                 )}
                 <div className="flex flex-wrap gap-2 mt-2">
                   <button className={buttonClass} onClick={() => (reporting ? saveReport(entry) : saveFix(entry))}>

@@ -68,6 +68,7 @@ use log::{error as log_error, info as log_info};
 use notifications::commands::NotificationManagerState;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, Runtime};
+mod recording_consent;
 use tokio::sync::RwLock;
 
 type SplitLogger = (log::LevelFilter, Box<dyn log::Log>);
@@ -271,10 +272,13 @@ struct TranscriptionStatus {
 #[tauri::command]
 async fn start_recording<R: Runtime>(
     app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    approval: String,
     mic_device_name: Option<String>,
     system_device_name: Option<String>,
     meeting_name: Option<String>,
 ) -> Result<(), String> {
+    recording_consent::consume(window.label(), &approval, meeting_name.as_deref())?;
     log_info!(
         "Recording start requested; microphone_configured={}, system_audio_configured={}, meeting_name_configured={}",
         mic_device_name.is_some(),
@@ -479,19 +483,24 @@ async fn trigger_microphone_permission() -> Result<bool, String> {
 #[tauri::command]
 async fn start_recording_with_devices<R: Runtime>(
     app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    approval: String,
     mic_device_name: Option<String>,
     system_device_name: Option<String>,
 ) -> Result<(), String> {
-    start_recording_with_devices_and_meeting(app, mic_device_name, system_device_name, None).await
+    start_recording_with_devices_and_meeting(app, window, approval, mic_device_name, system_device_name, None).await
 }
 
 #[tauri::command]
 async fn start_recording_with_devices_and_meeting<R: Runtime>(
     app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    approval: String,
     mic_device_name: Option<String>,
     system_device_name: Option<String>,
     meeting_name: Option<String>,
 ) -> Result<(), String> {
+    recording_consent::consume(window.label(), &approval, meeting_name.as_deref())?;
     log_info!(
         "Recording start requested; microphone_configured={}, system_audio_configured={}, meeting_name_configured={}",
         mic_device_name.is_some(),
@@ -565,14 +574,28 @@ const PREVIOUS_IDENTIFIER: &str = "com.meetingdesk.recorder";
 /// speech models, dictation history) into its current data folder. Runs
 /// before anything opens that folder. Returns what to log once logging is up,
 /// and whether that is a warning.
-fn carry_over_previous_data(app_data_dir: Option<PathBuf>) -> Option<(bool, String)> {
-    let new = app_data_dir?;
-    let old = new.parent()?.join(PREVIOUS_IDENTIFIER);
-    if old == new {
-        return None;
+fn carry_over_previous_data(app_data_dir: Option<PathBuf>) -> std::io::Result<Option<(bool, String)>> {
+    let Some(new) = app_data_dir else { return Ok(None) };
+    let Some(parent) = new.parent() else { return Ok(None) };
+    let old = parent.join(PREVIOUS_IDENTIFIER);
+    if old == new || !old.is_dir() { return Ok(None); }
+    // Take consistent snapshots before any file-by-file migration. Existing
+    // destination databases keep their own journals and the original remains recoverable.
+    for name in database::snapshot::DATABASES {
+        let source = old.join(name);
+        if source.try_exists()? {
+            std::fs::create_dir_all(&new)?;
+            database::snapshot::copy_if_missing(&source, &new.join(name))?;
+        }
     }
-    let report = spoken_input::carry::carry_over(&old, &new)?;
-    Some((!report.kept.is_empty(), report.describe(&old, &new)))
+    Ok(spoken_input::carry::carry_over(&old, &new)
+        .map(|report| (!report.kept.is_empty(), report.describe(&old, &new))))
+}
+
+#[tauri::command]
+fn open_third_party_notices(app: AppHandle) -> Result<(), String> {
+    let dir = app.path().resource_dir().map_err(|e| e.to_string())?.join("third-party");
+    open::that(dir).map_err(|e| e.to_string())
 }
 
 /// The commit this copy was built from, when it was built on GitHub. Every
@@ -642,7 +665,7 @@ pub fn run() {
         .setup(|_app| {
             // First, before the logger, the database or the settings open the
             // data folder: bring over what is still under the previous identifier.
-            let carried = carry_over_previous_data(_app.path().app_data_dir().ok());
+            let carried = carry_over_previous_data(_app.path().app_data_dir().ok())?;
 
             // If the page never reports that it loaded, show the window anyway.
             let fallback_app = _app.handle().clone();
@@ -816,6 +839,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            open_third_party_notices,
+            recording_consent::confirm_recording_consent,
             start_recording,
             stop_recording,
             is_recording,
@@ -909,6 +934,8 @@ pub fn run() {
             audio::incremental_saver::recover_audio_from_checkpoints,
             audio::incremental_saver::cleanup_checkpoints,
             audio::incremental_saver::has_audio_checkpoints,
+            audio::incremental_saver::list_checkpoint_meetings,
+            audio::incremental_saver::checkpoint_transcripts,
             console_utils::show_console,
             console_utils::hide_console,
             console_utils::toggle_console,

@@ -153,7 +153,7 @@ export default function PageContent({
   const exportErrorShownForRef = useRef<string | null>(null);
   const exportToTeamFolder = useCallback(async (mode: 'background' | 'announce' | 'manual') => {
     try {
-      const result = await exportMeetingToTeamFolder(meeting.id);
+      const result = await exportMeetingToTeamFolder(meeting.id, mode === 'manual' ? 'manual' : 'refresh');
       if (!result) {
         if (mode === 'manual') {
           toast.error('No team folder is set', { description: 'Choose one in Settings, under General.' });
@@ -171,14 +171,6 @@ export default function PageContent({
       }
     }
   }, [meeting.id]);
-
-  // Keep the shared copy current whenever a call with a transcript is opened.
-  const hasTranscript = meetingData.transcripts.length > 0;
-  useEffect(() => {
-    if (hasTranscript) {
-      void exportToTeamFolder('background');
-    }
-  }, [meeting.id, hasTranscript, exportToTeamFolder]);
 
   // When notes finish writing, export again so the shared copy includes them.
   const previousSummaryStatusRef = useRef(summaryGeneration.summaryStatus);
