@@ -42,10 +42,20 @@ jobs:
         id: built
         run: |
           set -euo pipefail
+          built() { # newest finished build of this workflow for this commit
+            # The release branch's build is the one sent out to be tried, so it
+            # wins over a test build of the same commit.
+            local run
+            run=$(gh api "repos/$REPO/actions/workflows/$1/runs?head_sha=$2&status=success&branch=release&per_page=1" --jq '.workflow_runs[0].id // empty')
+            if [ -z "$run" ]; then
+              run=$(gh api "repos/$REPO/actions/workflows/$1/runs?head_sha=$2&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
+            fi
+            printf '%s' "$run"
+          }
           sha=""
           for candidate in $(git rev-list -n 40 HEAD); do
-            mac=$(gh api "repos/$REPO/actions/workflows/build-macos.yml/runs?head_sha=$candidate&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
-            win=$(gh api "repos/$REPO/actions/workflows/build-windows.yml/runs?head_sha=$candidate&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
+            mac=$(built build-macos.yml "$candidate")
+            win=$(built build-windows.yml "$candidate")
             if [ -n "$mac" ] && [ -n "$win" ]; then
               sha=$candidate
               break
@@ -87,14 +97,18 @@ jobs:
             local found
             found=$(find "$1" -type f -name "$2")
             if [ "$(printf '%s\n' "$found" | grep -c .)" != 1 ]; then
-              echo "::error::Expected exactly one $2 under $1, found: ${found:-none}"
-              exit 1
+              echo "::error::Expected exactly one $2 under $1, found: ${found:-none}" >&2
+              return 1
             fi
             printf '%s' "$found"
           }
+          windows=$(one fetched/windows '*-setup.exe')
+          mac=$(one fetched/mac '*.dmg')
+          echo "Windows installer: $windows"
+          echo "Mac installer: $mac"
           mkdir out
-          cp "$(one fetched/windows '*-setup.exe')" out/SpOken-Windows-Setup.exe
-          cp "$(one fetched/mac '*.dmg')" out/SpOken-Mac-Apple-Silicon.dmg
+          cp "$windows" out/SpOken-Windows-Setup.exe
+          cp "$mac" out/SpOken-Mac-Apple-Silicon.dmg
           # A real installer is tens of megabytes; anything tiny is a broken build.
           for file in out/*; do
             size=$(stat -c %s "$file")
@@ -126,53 +140,116 @@ jobs:
           } > notes.md
           cat notes.md
 
-      - name: Rehearse with a private draft, then delete it
+      # Rehearsal and real publishing share everything up to here and this step:
+      # a private draft holding both installers. The rehearsal then deletes it;
+      # publishing makes that same draft public. Every later call names the
+      # draft by its id, so nothing depends on looking it up.
+      - name: Put both installers in a private draft
+        env:
+          TAG: ${{ steps.built.outputs.tag }}
+          SHA: ${{ steps.built.outputs.sha }}
+          VERSION: ${{ steps.built.outputs.version }}
+          SHORT: ${{ steps.built.outputs.short }}
+        run: |
+          set -euo pipefail
+          id=$(gh api -X POST "repos/$REPO/releases" \
+            -f tag_name="$TAG" -f target_commitish="$SHA" \
+            -f name="SpOken $VERSION (build $SHORT)" -F body=@notes.md -F draft=true --jq '.id')
+          echo "$id" > draft-id.txt
+          echo "Draft $id created for $TAG"
+          for name in SpOken-Windows-Setup.exe SpOken-Mac-Apple-Silicon.dmg; do
+            curl -sS --fail-with-body -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary "@out/$name" \
+              "https://uploads.github.com/repos/$REPO/releases/$id/assets?name=$name" \
+              | jq -r '"Uploaded \(.name), \(.size) bytes, \(.state)"'
+          done
+          draft=$(gh api "repos/$REPO/releases/$id")
+          if [ "$(jq -r '.draft' <<<"$draft")" != "true" ]; then
+            echo "::error::Release $id is not a draft"
+            exit 1
+          fi
+          if [ "$(jq '.assets | length' <<<"$draft")" != 2 ]; then
+            echo "::error::The draft should hold 2 files: $(jq -c '[.assets[].name]' <<<"$draft")"
+            exit 1
+          fi
+          for name in SpOken-Windows-Setup.exe SpOken-Mac-Apple-Silicon.dmg; do
+            want=$(stat -c %s "out/$name")
+            got=$(jq -r --arg name "$name" '[.assets[] | select(.name == $name and .state == "uploaded") | .size][0] // "nothing"' <<<"$draft")
+            if [ "$got" != "$want" ]; then
+              echo "::error::$name: the draft holds $got bytes, the installer is $want bytes"
+              exit 1
+            fi
+          done
+          echo "The draft holds both installers, complete"
+
+      - name: Rehearsal ends here, by deleting the draft
         if: github.ref_name == 'test-publish'
         env:
-          TAG: ${{ steps.built.outputs.tag }}
-          SHA: ${{ steps.built.outputs.sha }}
-          VERSION: ${{ steps.built.outputs.version }}
           SHORT: ${{ steps.built.outputs.short }}
         run: |
           set -euo pipefail
-          gh release create "$TAG" --repo "$REPO" --draft --target "$SHA" \
-            --title "SpOken $VERSION (build $SHORT), rehearsal" --notes-file notes.md \
-            out/SpOken-Windows-Setup.exe out/SpOken-Mac-Apple-Silicon.dmg
-          draft=$(gh api "repos/$REPO/releases?per_page=30" --jq "[.[] | select(.tag_name == \"$TAG\")][0]")
-          id=$(jq -r '.id' <<<"$draft")
-          # Whatever the checks below say, the draft must not be left behind.
-          trap 'gh api -X DELETE "repos/$REPO/releases/$id" >/dev/null && echo "Draft deleted"' EXIT
-          names=$(jq -r '[.assets[].name] | sort | join(" ")' <<<"$draft")
-          echo "Draft: $(jq -r '.draft' <<<"$draft"); files: $names"
-          jq -r '.assets[] | "\(.name)  \(.size) bytes  \(.state)"' <<<"$draft"
-          [ "$(jq -r '.draft' <<<"$draft")" = "true" ]
-          [ "$names" = "SpOken-Mac-Apple-Silicon.dmg SpOken-Windows-Setup.exe" ]
-          [ "$(jq -r '[.assets[] | select(.state != "uploaded")] | length' <<<"$draft")" = 0 ]
+          id=$(cat draft-id.txt)
+          gh api -X DELETE "repos/$REPO/releases/$id"
+          if gh api "repos/$REPO/releases/$id" >/dev/null 2>&1; then
+            echo "::error::The rehearsal draft $id is still there. Delete it on the Releases page."
+            exit 1
+          fi
+          rm draft-id.txt
           {
             echo "### Rehearsal passed"
-            echo "Both installers of build $SHORT were found, renamed and uploaded to a private draft, which was then deleted. Nothing was published."
+            echo "Both installers of build $SHORT were found, renamed and uploaded to a private draft, and the draft was then deleted. Nothing was published."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Publish
+      - name: Publish the draft
         if: github.ref_name == 'publish'
         env:
-          TAG: ${{ steps.built.outputs.tag }}
-          SHA: ${{ steps.built.outputs.sha }}
           VERSION: ${{ steps.built.outputs.version }}
           SHORT: ${{ steps.built.outputs.short }}
         run: |
           set -euo pipefail
-          gh release create "$TAG" --repo "$REPO" --target "$SHA" --latest \
-            --title "SpOken $VERSION (build $SHORT)" --notes-file notes.md \
-            out/SpOken-Windows-Setup.exe out/SpOken-Mac-Apple-Silicon.dmg
+          id=$(cat draft-id.txt)
+          gh api -X PATCH "repos/$REPO/releases/$id" -F draft=false -f make_latest=true \
+            --jq '"Published \(.html_url)"'
+          # From here on the release is public and must not be cleaned away.
+          rm draft-id.txt
           base="https://github.com/$REPO/releases/latest/download"
           for name in SpOken-Windows-Setup.exe SpOken-Mac-Apple-Silicon.dmg; do
-            code=$(curl -sIL -o /dev/null -w '%{http_code}' "$base/$name")
+            code=000
+            for attempt in 1 2 3 4 5 6; do
+              # The first byte only: enough to prove the link gives the file.
+              code=$(curl -sL --range 0-0 -o /dev/null -w '%{http_code}' "$base/$name" || true)
+              if [ "$code" = 200 ] || [ "$code" = 206 ]; then break; fi
+              sleep 5
+            done
             echo "$base/$name -> $code"
-            [ "$code" = 200 ]
+            if [ "$code" != 200 ] && [ "$code" != 206 ]; then
+              echo "::error::The release was published, but $base/$name does not answer yet ($code). Check the Releases page."
+              exit 1
+            fi
           done
           {
             echo "### Published SpOken $VERSION, build $SHORT"
             echo "- $base/SpOken-Windows-Setup.exe"
             echo "- $base/SpOken-Mac-Apple-Silicon.dmg"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # draft-id.txt exists only while a draft made by this run is still private.
+      - name: Leave no draft behind if something failed
+        if: failure()
+        run: |
+          set -uo pipefail
+          [ -f draft-id.txt ] || exit 0
+          id=$(cat draft-id.txt)
+          if [ "$(gh api "repos/$REPO/releases/$id" --jq '.draft' 2>/dev/null)" != "true" ]; then
+            echo "Release $id is not a private draft (or is already gone); leaving it alone"
+            exit 0
+          fi
+          gh api -X DELETE "repos/$REPO/releases/$id" || true
+          if gh api "repos/$REPO/releases/$id" >/dev/null 2>&1; then
+            echo "::error::The draft $id could not be deleted. Delete it on the Releases page."
+            exit 1
+          fi
+          echo "The draft $id was deleted"
