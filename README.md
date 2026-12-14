@@ -4,6 +4,10 @@ A free-to-run, local meeting transcriber for the team, built as a fork of
 [Meetily](https://github.com/Zackriya-Solutions/meetily) (MIT, see `LICENSE.md`;
 upstream's own README is kept as `UPSTREAM_README.md`). The full plan is in `PLAN.md`.
 
+The app's typeface is Source Sans 3 (SIL Open Font License). Its files and
+licence are bundled in `frontend/public/fonts/source-sans-3`, so a build needs
+no font download.
+
 Status:
 
 | Part | State |

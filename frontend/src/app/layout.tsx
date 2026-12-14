@@ -1,7 +1,7 @@
 'use client'
 
+import './fonts.css'
 import './globals.css'
-import { Source_Sans_3 } from 'next/font/google'
 import Sidebar from '@/components/Sidebar'
 import { SidebarProvider } from '@/components/Sidebar/SidebarProvider'
 import MainContent from '@/components/MainContent'
@@ -30,11 +30,10 @@ import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioF
 import { THEME_BOOT, applyTheme, watchSystemTheme } from '@/lib/theme'
 
 
-const sourceSans3 = Source_Sans_3({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-source-sans-3',
-})
+// The typeface is bundled with the app (see fonts.css), so neither a build nor
+// a start-up waits on a download. This is the one file nearly every screen
+// needs, fetched early so text never shows in a stand-in font first.
+const LATIN_FONT = '/fonts/source-sans-3/source-sans-3-latin.woff2'
 
 // Module-level component — stable reference across RootLayout re-renders.
 // Defined here (not inside RootLayout) so React never sees a new function type
@@ -243,8 +242,9 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
+        <link rel="preload" href={LATIN_FONT} as="font" type="font/woff2" crossOrigin="anonymous" />
       </head>
-      <body className={`${sourceSans3.variable} font-sans antialiased`}>
+      <body className="font-sans antialiased">
         <AnalyticsProvider>
           <RecordingStateProvider>
             <TranscriptProvider>
