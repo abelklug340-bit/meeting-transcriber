@@ -154,17 +154,12 @@ impl IncrementalAudioSaver {
         let mut list_content = String::new();
 
         for i in 0..self.checkpoint_count {
-            let checkpoint_path = self.checkpoints_dir
-                .join(format!("audio_chunk_{:03}.mp4", i));
-
-            // Verify checkpoint exists
-            if !checkpoint_path.exists() {
-                return Err(anyhow!("Checkpoint file missing: {}", checkpoint_path.display()));
+            let name = format!("audio_chunk_{i:03}.mp4");
+            if !self.checkpoints_dir.join(&name).is_file() {
+                return Err(anyhow!("Checkpoint file missing: {name}"));
             }
-
-            // Use absolute path for FFmpeg (required for safe mode)
-            let abs_path = checkpoint_path.canonicalize()?;
-            list_content.push_str(&format!("file '{}'\n", abs_path.display()));
+            // FFmpeg resolves these portable basenames against the list file.
+            list_content.push_str(&format!("file '{name}'\n"));
         }
 
         std::fs::write(&list_file, list_content)?;
@@ -178,14 +173,8 @@ impl IncrementalAudioSaver {
         
         let mut command = std::process::Command::new(ffmpeg_path);
         
-        command.args(&[
-            "-f", "concat",          // Use concat demuxer
-            "-safe", "0",            // Allow absolute paths
-            "-i", list_file.to_str().unwrap(),
-            "-c", "copy",            // Copy codec - no re-encoding!
-            "-y",                    // Overwrite output file
-            output.to_str().unwrap()
-        ]);
+        command.args(["-f", "concat", "-safe", "1", "-i"]).arg(&list_file)
+            .args(["-c", "copy", "-y"]).arg(output);
 
         // Hide console window on Windows to prevent CMD popup during finalization
         #[cfg(target_os = "windows")]
@@ -479,6 +468,23 @@ mod tests {
     use tempfile::tempdir;
     use super::super::recording_state::DeviceType;
 
+    #[test]
+    fn repeated_titles_get_independent_local_recording_directories() {
+        use super::super::audio_processing::create_meeting_folder;
+        let root = tempdir().unwrap();
+        let base = root.path().to_path_buf();
+        let first = create_meeting_folder(&base, "Follow-up", true).unwrap();
+        std::fs::write(first.join("transcripts.json"), b"first call").unwrap();
+        let second = create_meeting_folder(&base, "Follow-up", false).unwrap();
+        assert_ne!(first, second);
+        assert!(!second.join("transcripts.json").exists());
+        assert_eq!(std::fs::read(first.join("transcripts.json")).unwrap(), b"first call");
+        let long = "通話".repeat(80);
+        let original = create_meeting_folder(&base, &long, false).unwrap();
+        let repeated = create_meeting_folder(&base, &long, false).unwrap();
+        assert_ne!(original, repeated);
+    }
+
     #[tokio::test]
     async fn finds_transcript_only_crash_without_a_webview_index() {
         let root = tempdir().unwrap();
@@ -507,7 +513,7 @@ mod tests {
     async fn test_checkpoint_creation() {
         // Create temp meeting folder
         let temp_dir = tempdir().unwrap();
-        let meeting_folder = temp_dir.path().join("Test_Meeting");
+        let meeting_folder = temp_dir.path().join("O'Brien's recording");
         std::fs::create_dir_all(&meeting_folder).unwrap();
         std::fs::create_dir_all(meeting_folder.join(".checkpoints")).unwrap();
 

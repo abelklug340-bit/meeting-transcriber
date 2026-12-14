@@ -34,7 +34,7 @@ jobs:
       REPO: ${{ github.repository }}
       BRANCH: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
@@ -46,10 +46,13 @@ jobs:
             # The release branch's build is the one sent out to be tried, so it
             # wins over a test build of the same commit.
             local run
-            run=$(gh api "repos/$REPO/actions/workflows/$1/runs?head_sha=$2&status=success&branch=release&per_page=1" --jq '.workflow_runs[0].id // empty')
-            if [ -z "$run" ]; then
-              run=$(gh api "repos/$REPO/actions/workflows/$1/runs?head_sha=$2&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
-            fi
+            run=$(gh api "repos/$REPO/actions/workflows/$1/runs?head_sha=$2&status=success&event=push&branch=release&per_page=1" --jq '.workflow_runs[0].id // empty')
+            # PR workflows may check out a temporary merge commit. Publish only
+            # a push or manual build of the exact requested revision.
+            for event in push workflow_dispatch; do
+              [ -z "$run" ] || break
+              run=$(gh api "repos/$REPO/actions/workflows/$1/runs?head_sha=$2&status=success&event=$event&per_page=1" --jq '.workflow_runs[0].id // empty')
+            done
             printf '%s' "$run"
           }
           sha=""

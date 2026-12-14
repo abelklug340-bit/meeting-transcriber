@@ -150,8 +150,10 @@ pub fn dictation_audio_delete(app: AppHandle) -> Result<(), String> {
     if let Ok(mut session) = SESSION.lock() {
         *session = None;
     }
-    match folder(&app) {
-        Some(dir) if dir.exists() => std::fs::remove_dir_all(dir).map_err(|e| e.to_string()),
-        _ => Ok(()),
+    let dir = folder(&app).ok_or("Could not locate the troubleshooting audio folder")?;
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
     }
 }

@@ -14,7 +14,7 @@ Status:
 |---|---|
 | `eval/` accuracy scoring tool | Built and tested |
 | `companion/` search, exports, note templates, Claude connector | Built and tested against Meetily's database schema; not yet run against a live Meetily install |
-| Recorder (`frontend/`, `llama-helper/`): Meetily fork with You/Them labels and a consent step | Code compiles and type-checks; **not yet run on a Mac or Windows machine** |
+| Recorder (`frontend/`, `llama-helper/`): Meetily fork with You/Them labels and a consent step | Installer and credential checks run on Windows and Apple Silicon. Microphone capture, text insertion and screen sharing still need installed-device testing |
 
 ## The recorder (SpOken)
 
@@ -161,12 +161,10 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
 - **Checks.** Every push runs the text tests and the clean-up bench
   (`.github/workflows/checks.yml`), and both installer builds refuse to
   build if any known case adds or loses a word.
-- **Troubleshooting audio.** Settings, Dictation, More options: "Keep the
-  audio of my last dictation". Off by default. When on, the most recent
-  dictation's audio is saved on this computer at each stage (as the
-  microphone delivered it, mixed to one channel, and as handed to the speech
-  model) with a note of the microphone and what was heard. Each dictation
-  replaces the one before, and turning it off deletes the files.
+- **Troubleshooting audio.** When enabled, this keeps up to five recent
+  dictations locally with the microphone input, single-channel audio and
+  recognizer input. Saving any of these with a report requires a separate
+  choice on that report. Turning the setting off clears the rolling files.
 - **Settings.** Six tabs: General, Dictation, Calls, Transcription, Notes and
   Advanced. Rarely used options sit under "More options" in each group.
 - **Dark mode.** Settings, General, Appearance: match the computer (the
@@ -179,12 +177,10 @@ Known limits:
 
 - "Them" is everyone on the other side as one speaker. Telling remote people
   apart is not built yet.
-- Headphones give the cleanest transcript. On laptop speakers the microphone
-  also hears the other side, which would show their lines twice. SpOken removes
-  the echo it can recognise, live and when the call is saved, and a call saved
-  earlier can be cleaned with **Remove doubled lines** on its page. The match
-  is on wording, so a pair that was transcribed very differently can remain,
-  and something you said over the other person can be lost with the echo.
+- Headphones reduce speaker echo. When the microphone picks up the other side,
+  the live view can hide an exact repeated segment. SpOken saves both original
+  speaker transcripts. You can choose **Remove doubled lines** for a saved
+  call. Two people who say the same words at the same time can look like an echo.
 - Imported recordings have no You/Them labels, because an imported file is a
   single mixed track.
 

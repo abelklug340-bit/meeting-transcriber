@@ -2,12 +2,18 @@
 
 SpOken does two things on your own computer: it turns what you say into text
 wherever your cursor is (hold a key, talk, let go), and it records calls and
-writes notes from them. It is free. Your audio stays on your computer.
+writes notes from them. Speech recognition runs locally. To share diagnostic audio,
+you must select it when saving a problem report.
 
-Published downloads:
+After a release is published, download the installer for your computer.
 
 - **Windows:** [SpOken-Windows-Setup.exe](https://github.com/abelklug340-bit/meeting-transcriber/releases/latest/download/SpOken-Windows-Setup.exe)
 - **Mac with Apple Silicon (M1 or later) and macOS 14.2 or newer:** [SpOken-Mac-Apple-Silicon.dmg](https://github.com/abelklug340-bit/meeting-transcriber/releases/latest/download/SpOken-Mac-Apple-Silicon.dmg)
+
+For a test build, sign in to GitHub and open the successful build your team is
+testing. Under **Artifacts**, download the ZIP for your operating system and
+extract it. Open the installer in the Windows `nsis` folder or the Mac disk image.
+The test builds are listed in [GitHub Actions](https://github.com/abelklug340-bit/meeting-transcriber/actions).
 
 Older Intel Macs are not supported.
 
@@ -25,16 +31,11 @@ a warning the first time. The steps below say what to click.
 
 1. Download the Mac file above, open it, and drag **SpOken** to
    **Applications**.
-2. Open **Terminal** (press Cmd + Space, type `Terminal`, press Return),
-   paste this line and press Return:
-
-   ```bash
-   xattr -cr /Applications/SpOken.app
-   ```
-
-3. Open SpOken from Applications.
-4. macOS asks for permissions. Allow each one. If SpOken does not react
-   afterwards, quit it and open it again.
+2. Open SpOken from Applications. If macOS blocks a test build you obtained
+   from the team's GitHub repository, use **System Settings → Privacy & Security
+   → Open Anyway** for that app. [Apple's instructions](https://support.apple.com/en-us/102445)
+3. macOS asks for permissions. Allow the permissions for the features you use.
+   If SpOken does not react afterwards, quit it and open it again.
    - **Microphone**: to hear you.
    - **Accessibility** and **Input Monitoring**: to see the dictation key and
      paste the text.

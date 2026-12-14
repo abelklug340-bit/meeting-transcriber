@@ -24,11 +24,14 @@ pub fn ensure_ffmpeg_binary() {
     let binary_path = binaries_dir.join(&binary_name);
 
     println!("cargo:rerun-if-env-changed=SPOKEN_BUILT_FFMPEG_SHA256");
+    println!("cargo:rerun-if-env-changed=SPOKEN_REQUIRE_SOURCE_FFMPEG");
     println!("cargo:rerun-if-changed={}", binary_path.display());
     if let Ok(expected) = std::env::var("SPOKEN_BUILT_FFMPEG_SHA256") {
         assert!(digest_matches(&binary_path, &expected), "FFmpeg differs from the executable built from the pinned source");
         return;
     }
+    assert!(std::env::var_os("SPOKEN_REQUIRE_SOURCE_FFMPEG").is_none(),
+        "Installer builds require the digest produced by the pinned FFmpeg source build");
     let url = get_ffmpeg_url_for_target(&target).expect("Unsupported FFmpeg platform");
     let (_, binary_hash) = pins(&url);
     // Cache check: Skip download if binary exists and works
