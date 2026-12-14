@@ -582,10 +582,16 @@ fn carry_over_previous_data(app_data_dir: Option<PathBuf>) -> std::io::Result<Op
     // Take consistent snapshots before any file-by-file migration. Existing
     // destination databases keep their own journals and the original remains recoverable.
     for name in database::snapshot::DATABASES {
+        let target = new.join(name);
+        if database::snapshot::database_exists(&target)? {
+            // The new database is authoritative. Even an incomplete older
+            // database set can stay untouched while the remaining files move.
+            continue;
+        }
         let source = old.join(name);
         if database::snapshot::database_exists(&source)? {
             std::fs::create_dir_all(&new)?;
-            database::snapshot::copy_if_missing(&source, &new.join(name))?;
+            database::snapshot::copy_if_missing(&source, &target)?;
         }
     }
     Ok(spoken_input::carry::carry_over(&old, &new)
@@ -1139,6 +1145,31 @@ pub fn run() {
 mod tests {
     use super::{acquire_startup_logger, startup_log_directory, StartupLogDestination};
     use std::cell::RefCell;
+
+    #[test]
+    fn upgrade_keeps_both_databases_and_their_committed_rows() {
+        use rusqlite::Connection;
+        let root = tempfile::tempdir().unwrap();
+        let old = root.path().join(super::PREVIOUS_IDENTIFIER);
+        let new = root.path().join("com.spoken.desktop");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::create_dir(&new).unwrap();
+        let name = "meeting_minutes.sqlite";
+        let open = |dir: &std::path::Path| Connection::open(dir.join(name)).unwrap();
+        let previous = open(&old);
+        previous.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE calls(id TEXT); INSERT INTO calls VALUES ('old')").unwrap();
+        let current = open(&new);
+        current.execute_batch("CREATE TABLE calls(id TEXT); INSERT INTO calls VALUES ('new')").unwrap();
+        drop(current);
+        std::fs::write(old.join("settings.json"), b"{}").unwrap();
+        super::carry_over_previous_data(Some(new.clone())).unwrap();
+        let read = |db: Connection| db.query_row("SELECT id FROM calls", [], |r| r.get::<_, String>(0)).unwrap();
+        assert_eq!(read(open(&new)), "new");
+        assert_eq!(read(open(&old)), "old");
+        assert!(!new.join("meeting_minutes.sqlite-wal").exists());
+        assert!(new.join("settings.json").is_file());
+        drop(previous);
+    }
 
     #[test]
     fn logging_startup_falls_back_when_log_path_is_a_file() {

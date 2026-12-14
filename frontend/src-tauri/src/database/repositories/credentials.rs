@@ -125,6 +125,11 @@ async fn write(
     if migrate && old.as_deref().is_none_or(|v| v.is_empty() || is_ref(v)) {
         return Ok(());
     }
+    if migrate {
+        sqlx::query("PRAGMA secure_delete=ON")
+            .execute(&mut *tx)
+            .await?;
+    }
     let new = prepare(if migrate { old.as_deref() } else { key })?;
     let sql = if speech {
         format!("INSERT INTO transcript_settings (id,provider,model,{col}) VALUES ('1','parakeet',?,?) ON CONFLICT(id) DO UPDATE SET {col}=excluded.{col}")
@@ -185,6 +190,11 @@ async fn write_custom(
     if migrate && old_key.as_deref().is_none_or(|v| v.is_empty() || is_ref(v)) {
         return Ok(());
     }
+    if migrate {
+        sqlx::query("PRAGMA secure_delete=ON")
+            .execute(&mut *tx)
+            .await?;
+    }
     let mut config = if migrate { old } else { config };
     let new = prepare(config.as_ref().and_then(|c| c.api_key.as_deref()))?;
     let result = if let Some(c) = config.as_mut() {
@@ -212,6 +222,8 @@ pub async fn migrate(pool: &SqlitePool) -> sqlx::Result<()> {
             write(pool, speech, col, None, true).await?;
         }
     }
+    // Some imported Meetily databases carry this retired provider column.
+    write(pool, false, "geminiApiKey", None, true).await?;
     write_custom(pool, None, true).await
 }
 
@@ -231,6 +243,10 @@ mod tests {
         sqlx::migrate!("./migrations").run(&pool).await.unwrap();
         sqlx::query("INSERT INTO settings (id,provider,model,whisperModel,openaiApiKey) VALUES ('1','openai','test','test','synthetic-one') ON CONFLICT(id) DO UPDATE SET openaiApiKey='synthetic-one'")
             .execute(&pool).await.unwrap();
+        sqlx::query("UPDATE settings SET geminiApiKey='synthetic-legacy' WHERE id='1'")
+            .execute(&pool)
+            .await
+            .unwrap();
         migrate(&pool).await.unwrap();
         migrate(&pool).await.unwrap();
         let reference = stored(&mut *pool.acquire().await.unwrap(), false, "openaiApiKey")
@@ -238,6 +254,15 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(is_ref(&reference));
+        let legacy = stored(&mut *pool.acquire().await.unwrap(), false, "geminiApiKey")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            resolve(Some(legacy.clone())).unwrap().as_deref(),
+            Some("synthetic-legacy")
+        );
+        retire(Some(&legacy));
         assert_eq!(
             get(&pool, false, "openai").await.unwrap().as_deref(),
             Some("synthetic-one")
