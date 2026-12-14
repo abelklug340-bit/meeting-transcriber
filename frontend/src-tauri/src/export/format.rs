@@ -24,7 +24,10 @@ pub fn sanitize_file_name(name: &str) -> String {
         .collect();
     let collapsed = collapse_whitespace(&cleaned);
     let trimmed = collapsed.trim_matches(|c: char| c == '.' || c == ' ');
-    let limited: String = trimmed.chars().take(80).collect();
+    // Leave room in a filename for the date, full call identity and extension.
+    let limited: String = trimmed.char_indices().take(80)
+        .take_while(|(offset, c)| offset + c.len_utf8() <= 150)
+        .map(|(_, c)| c).collect();
     let limited = limited.trim_end_matches(|c: char| c == '.' || c == ' ');
     if limited.is_empty() {
         "Untitled".to_string()
@@ -268,6 +271,7 @@ mod tests {
         assert_eq!(sanitize_file_name("  ..  "), "Untitled");
         assert_eq!(sanitize_file_name("trailing dot."), "trailing dot");
         assert_eq!(sanitize_file_name(&"x".repeat(200)).chars().count(), 80);
+        assert_eq!(sanitize_file_name(&"📞".repeat(80)), "📞".repeat(37));
         assert_eq!(sanitize_file_name("Zoë\tCall\n2"), "Zoë Call 2");
     }
 

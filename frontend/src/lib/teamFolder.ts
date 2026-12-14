@@ -62,10 +62,13 @@ export async function startWithTeamChoice(start: () => Promise<void>): Promise<v
   recordingDestination = choice?.teamFolder ? choice : null;
 }
 
-export async function shareFinishedRecording(meetingId: string) {
+/** Capture the stopped call's choice before waiting for transcription or SQLite. */
+export function takeRecordingShare() {
   const choice = recordingDestination;
   recordingDestination = null;
-  if (choice) await exportMeetingToTeamFolder(meetingId, 'finished', choice);
+  return async (meetingId: string) => {
+    if (choice) await exportMeetingToTeamFolder(meetingId, 'finished', choice);
+  };
 }
 
 export async function exportMeetingToTeamFolder(

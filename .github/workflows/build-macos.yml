@@ -51,6 +51,9 @@ jobs:
   build-macos:
     name: Build macOS (Apple Silicon)
     runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.2"
+      CMAKE_OSX_DEPLOYMENT_TARGET: "14.2"
     permissions:
       contents: write
 
@@ -212,6 +215,9 @@ jobs:
         with:
           projectPath: frontend
           args: --target aarch64-apple-darwin ${{ steps.build-profile.outputs.args }}
+
+      - name: Test system credential migration on the runner
+        run: cargo test --locked --release --features tauri/custom-protocol --target aarch64-apple-darwin -p meetily --lib migrates_replaces_and_deletes_a_legacy_key -- --ignored
 
       - name: Verify build artifacts
         run: |

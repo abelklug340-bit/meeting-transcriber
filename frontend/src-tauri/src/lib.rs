@@ -583,7 +583,7 @@ fn carry_over_previous_data(app_data_dir: Option<PathBuf>) -> std::io::Result<Op
     // destination databases keep their own journals and the original remains recoverable.
     for name in database::snapshot::DATABASES {
         let source = old.join(name);
-        if source.try_exists()? {
+        if database::snapshot::database_exists(&source)? {
             std::fs::create_dir_all(&new)?;
             database::snapshot::copy_if_missing(&source, &new.join(name))?;
         }

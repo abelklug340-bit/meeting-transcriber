@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
+use tauri_plugin_store::StoreExt;
 
 const FOLDER: &str = "dictation-reports";
 
@@ -53,7 +54,8 @@ fn folder(app: &AppHandle) -> Result<PathBuf, String> {
 
 /// Save a report on this computer and, when asked, a copy for the team.
 #[tauri::command]
-pub fn dictation_report_save(app: AppHandle, report: Report, share: Option<ShareWith>) -> Result<Saved, String> {
+pub fn dictation_report_save(window: tauri::WebviewWindow, app: AppHandle, report: Report, share: Option<ShareWith>) -> Result<Saved, String> {
+    if window.label() != "main" { return Err("Open Recent dictations to save a report".into()); }
     if report.should_be.trim().is_empty() {
         return Err("Type what the text should have been".into());
     }
@@ -76,6 +78,12 @@ pub fn dictation_report_save(app: AppHandle, report: Report, share: Option<Share
     };
     // A team folder that cannot be reached must not stop the report being saved here.
     let team = share.map(|with| {
+        let settings = app.store("team-folder.json").map_err(|e| e.to_string())?;
+        let stored = |key| settings.get(key).and_then(|v| v.as_str().map(|s| s.trim().to_string())).unwrap_or_default();
+        if settings.get("shareReports").and_then(|v| v.as_bool()) != Some(true)
+            || stored("teamFolder") != with.team_folder || stored("agentName") != with.agent_name {
+            return Err("The report-sharing destination changed. Reopen the report to confirm it.".to_string());
+        }
         crate::export::agent_dir(&with.team_folder, &with.agent_name).map(|dir| dir.join(FOLDER).join(&name))
     });
     let (share_dir, mut share_problem) = match team {

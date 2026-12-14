@@ -4,11 +4,10 @@ use tempfile::NamedTempFile;
 
 pub const DATABASES: [&str; 2] = ["meeting_minutes.sqlite", "meeting_minutes.db"];
 
-/// Install a consistent SQLite snapshot, including committed WAL pages. Retain the
-/// original database and never overlay a destination database or orphan journal.
-pub fn copy_if_missing(source: &Path, target: &Path) -> io::Result<()> {
+/// Check the main file and refuse to create a database on top of an unpaired journal.
+pub fn database_exists(target: &Path) -> io::Result<bool> {
     match fs::symlink_metadata(target) {
-        Ok(meta) if meta.is_file() => return Ok(()),
+        Ok(meta) if meta.is_file() => return Ok(true),
         Ok(_) => return Err(io::Error::other("Invalid destination database file")),
         Err(e) if e.kind() == io::ErrorKind::NotFound => (),
         Err(e) => return Err(e),
@@ -22,6 +21,21 @@ pub fn copy_if_missing(source: &Path, target: &Path) -> io::Result<()> {
                 target.display()
             )));
         }
+    }
+    Ok(false)
+}
+
+/// Install a consistent SQLite snapshot, including committed WAL pages. Retain the
+/// original database and never overlay a destination database or orphan journal.
+pub fn copy_if_missing(source: &Path, target: &Path) -> io::Result<()> {
+    if database_exists(target)? {
+        return Ok(());
+    }
+    if !database_exists(source)? {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "Previous database is missing",
+        ));
     }
     let source = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(io::Error::other)?;
@@ -68,6 +82,17 @@ pub fn copy_if_missing(source: &Path, target: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn missing_main_never_adopts_an_orphan_journal() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("meeting_minutes.sqlite");
+        let wal = dir.path().join("meeting_minutes.sqlite-wal");
+        fs::write(&wal, b"preserve").unwrap();
+        assert!(database_exists(&db).is_err());
+        assert!(!db.exists());
+        assert_eq!(fs::read(&wal).unwrap(), b"preserve");
+    }
+
     #[test]
     fn copies_committed_wal_and_preserves_a_conflicting_destination() {
         let dir = tempfile::tempdir().unwrap();

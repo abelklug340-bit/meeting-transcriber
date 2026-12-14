@@ -18,12 +18,12 @@ pub struct Entry {
     /// When it was dictated, in milliseconds since 1970. Also its identity.
     pub id: u64,
     pub text: String,
-    /// False when the paste failed and the text was only left on the clipboard.
+    /// Whether the destination accepted the text insertion.
     pub pasted: bool,
     /// How long it took, when it was measured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<Timing>,
-    /// What was recognised, when the AI clean-up changed it before pasting.
+    /// What the recognizer returned, before formatting or later manual edits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original: Option<String>,
     /// What the AI clean-up did: "used", or "skipped: " and the reason.

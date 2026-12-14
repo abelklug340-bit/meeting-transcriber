@@ -95,7 +95,8 @@ export function TranscriptRecovery({
   const handleDelete = async () => {
     if (!selectedMeetingId) return;
 
-    if (!confirm('Are you sure you want to delete this meeting? This cannot be undone.')) {
+    const selected = recoverableMeetings.find(meeting => meeting.meetingId === selectedMeetingId);
+    if (!confirm(selected?.nativeOnly ? 'Dismiss this recovery? The recording files will stay on this computer.' : 'Delete the interrupted transcript from recovery?')) {
       return;
     }
 
@@ -153,7 +154,7 @@ export function TranscriptRecovery({
                           {meeting.transcriptCount} transcript{meeting.transcriptCount !== 1 ? 's' : ''}
                         </p>
                       </div>
-                      {meeting.folderPath ? (
+                      {meeting.hasAudio ? (
                         <span title="Audio available">
                           <CheckCircle2 className="w-4 h-4 text-green-500 flex-shrink-0" />
                         </span>
@@ -177,7 +178,7 @@ export function TranscriptRecovery({
                 <>
                   {/* Meeting Info */}
                   <div className="p-4 border-b bg-muted/50">
-                    {selectedMeeting.nativeOnly && <p className="text-sm">Found audio checkpoints on this computer. Recovery saves the audio and any available transcript. You can import the recovered audio to transcribe it again.</p>}
+                    {selectedMeeting.nativeOnly && <p className="text-sm">Found this unfinished recording on this computer. Recovery saves its available transcript and audio.</p>}
                     <h4 className="font-semibold">{selectedMeeting.title}</h4>
                     <p className="text-sm text-muted-foreground mt-1">
                       Started {new Date(selectedMeeting.startTime).toLocaleString()}
@@ -187,7 +188,7 @@ export function TranscriptRecovery({
                         <FileText className="w-4 h-4" />
                         {selectedMeeting.transcriptCount} transcripts
                       </span>
-                      {selectedMeeting.folderPath ? (
+                      {selectedMeeting.hasAudio ? (
                         <span className="flex items-center gap-1 text-green-600">
                           <CheckCircle2 className="w-4 h-4" />
                           Audio available

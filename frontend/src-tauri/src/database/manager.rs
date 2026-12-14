@@ -16,8 +16,8 @@ impl DatabaseManager {
             }
         }
 
-        if !Path::new(tauri_db_path).exists() {
-            if Path::new(backend_db_path).exists() {
+        if !super::snapshot::database_exists(Path::new(tauri_db_path))? {
+            if super::snapshot::database_exists(Path::new(backend_db_path))? {
                 log::info!(
                     "Copying database from {} to {}",
                     backend_db_path,

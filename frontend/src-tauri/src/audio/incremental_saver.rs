@@ -416,30 +416,40 @@ pub struct CheckpointMeeting {
     folder_path: String,
     title: String,
     start_time: i64,
+    has_audio: bool,
+    transcript_count: usize,
 }
 
 #[tauri::command]
 pub async fn list_checkpoint_meetings(state: tauri::State<'_, crate::state::AppState>) -> Result<Vec<CheckpointMeeting>, String> {
-    use super::recording_saver::MeetingMetadata;
     if crate::is_recording().await { return Ok(Vec::new()); }
     let root = super::recording_preferences::get_default_recordings_folder();
+    let saved: Vec<String> = sqlx::query_scalar("SELECT folder_path FROM meetings WHERE folder_path IS NOT NULL")
+        .fetch_all(state.db_manager.pool()).await.map_err(|e| e.to_string())?;
+    discover_checkpoints(&root, &saved).await
+}
+
+async fn discover_checkpoints(root: &std::path::Path, saved: &[String]) -> Result<Vec<CheckpointMeeting>, String> {
+    use super::recording_saver::MeetingMetadata;
     let dirs = match std::fs::read_dir(root) {
         Ok(dirs) => dirs,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e.to_string()),
     };
-    let saved: Vec<String> = sqlx::query_scalar("SELECT folder_path FROM meetings WHERE folder_path IS NOT NULL")
-        .fetch_all(state.db_manager.pool()).await.map_err(|e| e.to_string())?;
     let mut found = Vec::new();
     for entry in dirs.flatten() {
         if !entry.file_type().is_ok_and(|t| t.is_dir()) { continue; }
         let dir = entry.path();
         let path = dir.to_string_lossy().into_owned();
-        if saved.contains(&path) || !has_audio_checkpoints(path.clone()).await.unwrap_or(false) { continue; }
+        if saved.contains(&path) { continue; }
         let Some(meta) = std::fs::read(dir.join("metadata.json")).ok()
             .and_then(|b| serde_json::from_slice::<MeetingMetadata>(&b).ok()) else { continue };
         let Ok(at) = chrono::DateTime::parse_from_rfc3339(&meta.created_at) else { continue };
-        found.push(CheckpointMeeting { folder_path: path, title: meta.meeting_name.unwrap_or_else(|| "Recovered recording".into()), start_time: at.timestamp_millis() });
+        let has_audio = has_audio_checkpoints(path.clone()).await?;
+        if !has_audio && meta.status != "recording" { continue; }
+        let transcript_count = read_native_segments(&dir).map(|v| v.len()).unwrap_or(0);
+        if !has_audio && transcript_count == 0 { continue; }
+        found.push(CheckpointMeeting { folder_path: path, has_audio, transcript_count, title: meta.meeting_name.unwrap_or_else(|| "Recovered recording".into()), start_time: at.timestamp_millis() });
     }
     Ok(found)
 }
@@ -449,6 +459,10 @@ pub fn checkpoint_transcripts(meeting_folder: String) -> Result<Vec<serde_json::
     let folder = std::fs::canonicalize(meeting_folder).map_err(|e| e.to_string())?;
     let root = std::fs::canonicalize(super::recording_preferences::get_default_recordings_folder()).map_err(|e| e.to_string())?;
     if folder.parent() != Some(root.as_path()) { return Err("Unknown recovery folder".into()); }
+    read_native_segments(&folder)
+}
+
+fn read_native_segments(folder: &std::path::Path) -> Result<Vec<serde_json::Value>, String> {
     let path = folder.join("transcripts.json");
     match std::fs::symlink_metadata(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -464,6 +478,30 @@ mod tests {
     use super::*;
     use tempfile::tempdir;
     use super::super::recording_state::DeviceType;
+
+    #[tokio::test]
+    async fn finds_transcript_only_crash_without_a_webview_index() {
+        let root = tempdir().unwrap();
+        let folder = root.path().join("session");
+        std::fs::create_dir(&folder).unwrap();
+        let mut metadata = serde_json::json!({
+            "version":"1.0", "meeting_name":"Test call", "created_at":"2026-12-01T12:00:00Z",
+            "devices":{}, "audio_file":"", "transcript_file":"transcripts.json",
+            "sample_rate":48000, "status":"recording"
+        });
+        let write = |data: &serde_json::Value| std::fs::write(folder.join("metadata.json"), data.to_string()).unwrap();
+        write(&metadata);
+        std::fs::write(folder.join("transcripts.json"), r#"{"segments":[{"text":"I do not consent"}]}"#).unwrap();
+        let results = discover_checkpoints(root.path(), &[]).await.unwrap();
+        assert_eq!(results.len(), 1);
+        assert!(!results[0].has_audio);
+        assert_eq!(results[0].transcript_count, 1);
+        assert_eq!(read_native_segments(&folder).unwrap()[0]["text"], "I do not consent");
+        assert!(discover_checkpoints(root.path(), &[folder.to_string_lossy().into_owned()]).await.unwrap().is_empty());
+        metadata["status"] = "completed".into();
+        write(&metadata);
+        assert!(discover_checkpoints(root.path(), &[]).await.unwrap().is_empty());
+    }
 
     #[tokio::test]
     async fn test_checkpoint_creation() {

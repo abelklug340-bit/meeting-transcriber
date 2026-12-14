@@ -422,10 +422,14 @@ fn finish(app: &AppHandle, session: Listening) {
     } else {
         tauri::async_runtime::block_on(transcribe(rest, rate))
     };
-    let text = text.map(|last| {
+    let raw_pieces = text.map(|last| {
         parts.push(last);
-        spoken_input::text::join_pieces(&parts, &crate::hotkeys::settings().vocabulary)
+        parts
     });
+    let recognised = raw_pieces.as_ref().ok().map(|parts| parts.iter()
+        .map(|piece| piece.trim()).filter(|piece| !piece.is_empty()).collect::<Vec<_>>().join(" "));
+    let text = raw_pieces.map(|parts|
+        spoken_input::text::join_pieces(&parts, &crate::hotkeys::settings().vocabulary));
     debug_audio::note(format!("joined: {}", text.as_deref().unwrap_or("(failed)")));
     // Which model heard this, and whether it is the one chosen in Settings.
     let (used, chosen) = tauri::async_runtime::block_on(async { (loaded_model().await, selected_model(app).await) });
@@ -464,8 +468,7 @@ fn finish(app: &AppHandle, session: Listening) {
 
     timing.transcribe_ms = released.elapsed().as_millis() as u32;
     let settings = crate::hotkeys::settings();
-    let recognised = text;
-    let mut text = crate::hotkeys::apply_vocabulary(&recognised);
+    let mut text = crate::hotkeys::apply_vocabulary(&text);
     if settings.dictation_tidy {
         text = spoken_input::text::tidy_with_edit_commands(&text, settings.dictation_edit_commands);
     }
@@ -517,7 +520,7 @@ fn finish(app: &AppHandle, session: Listening) {
             text: &text,
             pasted: pasted.is_ok(),
             timing,
-            original: (recognised != text).then_some(recognised),
+            original: recognised,
             rewrite: rewrite_note,
             capture: Some(audio_facts.join("\n")),
             capture_note: audio_note,

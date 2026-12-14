@@ -214,3 +214,46 @@ pub async fn migrate(pool: &SqlitePool) -> sqlx::Result<()> {
     }
     write_custom(pool, None, true).await
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Run with a disposable unlocked vault to exercise the platform provider.
+    #[tokio::test]
+    #[ignore = "requires an unlocked test credential store"]
+    async fn migrates_replaces_and_deletes_a_legacy_key() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        sqlx::query("INSERT INTO settings (id,provider,model,whisperModel,openaiApiKey) VALUES ('1','openai','test','test','synthetic-one') ON CONFLICT(id) DO UPDATE SET openaiApiKey='synthetic-one'")
+            .execute(&pool).await.unwrap();
+        migrate(&pool).await.unwrap();
+        migrate(&pool).await.unwrap();
+        let reference = stored(&mut *pool.acquire().await.unwrap(), false, "openaiApiKey")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(is_ref(&reference));
+        assert_eq!(
+            get(&pool, false, "openai").await.unwrap().as_deref(),
+            Some("synthetic-one")
+        );
+        set(&pool, false, "openai", Some("synthetic-two"))
+            .await
+            .unwrap();
+        assert!(matches!(
+            entry(&reference).unwrap().get_password(),
+            Err(keyring::Error::NoEntry)
+        ));
+        assert_eq!(
+            get(&pool, false, "openai").await.unwrap().as_deref(),
+            Some("synthetic-two")
+        );
+        set(&pool, false, "openai", None).await.unwrap();
+        assert_eq!(get(&pool, false, "openai").await.unwrap(), None);
+    }
+}

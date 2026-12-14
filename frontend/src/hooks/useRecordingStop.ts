@@ -6,7 +6,7 @@ import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useRecordingState, RecordingStatus } from '@/contexts/RecordingStateContext';
 import { storageService } from '@/services/storageService';
-import { shareFinishedRecording } from '@/lib/teamFolder';
+import { takeRecordingShare } from '@/lib/teamFolder';
 import { transcriptService } from '@/services/transcriptService';
 import Analytics from '@/lib/analytics';
 import {
@@ -129,6 +129,7 @@ export function useRecordingStop(
       return;
     }
     stopInProgressRef.current = true;
+    const shareFinishedRecording = takeRecordingShare();
 
     // Set status to STOPPING immediately
     setStatus(RecordingStatus.STOPPING);
