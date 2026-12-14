@@ -14,8 +14,9 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-# The team's recorder (this project's fork) first, then stock Meetily.
-APP_IDS = ("com.meetingdesk.recorder", "com.meetily.ai")
+# The team's recorder (this project's fork) first, under its own ID and then
+# its earlier one, then stock Meetily.
+APP_IDS = ("com.spoken.desktop", "com.meetingdesk.recorder", "com.meetily.ai")
 DB_NAME = "meeting_minutes.sqlite"
 SPEAKER_NAMES = {"mic": "You", "system": "Them"}
 

@@ -6,6 +6,7 @@
 //! another application is using the microphone.
 
 pub mod capture;
+pub mod carry;
 pub mod combo;
 pub mod meeting;
 pub mod report;

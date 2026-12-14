@@ -229,40 +229,49 @@ async fn normalize_legacy_preferences(prefs: &mut RecordingPreferences) {
     }
 }
 
+/// The recordings folder's name.
+const RECORDINGS_FOLDER: &str = "SpOken";
+/// Its name in earlier versions. A folder by this name that already exists
+/// keeps being used, so a person's recordings never end up split in two.
+const EARLIER_RECORDINGS_FOLDER: &str = "meetily-recordings";
+
+fn recordings_folder_in(base: PathBuf) -> PathBuf {
+    let earlier = base.join(EARLIER_RECORDINGS_FOLDER);
+    if earlier.is_dir() {
+        earlier
+    } else {
+        base.join(RECORDINGS_FOLDER)
+    }
+}
+
 /// Get the default recordings folder based on platform
 pub fn get_default_recordings_folder() -> PathBuf {
     #[cfg(target_os = "windows")]
     {
-        // Windows: %USERPROFILE%\Music\meetily-recordings
+        // Windows: %USERPROFILE%\Music\SpOken
         if let Some(music_dir) = dirs::audio_dir() {
-            music_dir.join("meetily-recordings")
+            recordings_folder_in(music_dir)
         } else {
             // Fallback to Documents if Music folder is not available
-            dirs::document_dir()
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join("meetily-recordings")
+            recordings_folder_in(dirs::document_dir().unwrap_or_else(|| PathBuf::from(".")))
         }
     }
 
     #[cfg(target_os = "macos")]
     {
-        // macOS: ~/Movies/meetily-recordings
+        // macOS: ~/Movies/SpOken
         if let Some(movies_dir) = dirs::video_dir() {
-            movies_dir.join("meetily-recordings")
+            recordings_folder_in(movies_dir)
         } else {
             // Fallback to Documents if Movies folder is not available
-            dirs::document_dir()
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join("meetily-recordings")
+            recordings_folder_in(dirs::document_dir().unwrap_or_else(|| PathBuf::from(".")))
         }
     }
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        // Linux/Others: ~/Documents/meetily-recordings
-        dirs::document_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("meetily-recordings")
+        // Linux/Others: ~/Documents/SpOken
+        recordings_folder_in(dirs::document_dir().unwrap_or_else(|| PathBuf::from(".")))
     }
 }
 

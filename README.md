@@ -30,9 +30,16 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   replace this app with stock Meetily.
 - **Analytics locked off.** Upstream's usage analytics are opt-in; here they
   cannot be switched on at all.
-- **Own name and data folder.** The app is called SpOken. Its internal ID stays
-  `com.meetingdesk.recorder`, so recordings made with the earlier MeetingDesk
-  build are still there, and it installs alongside stock Meetily.
+- **Own name and data folder.** The app is called SpOken, with its own internal
+  ID, `com.spoken.desktop`, so macOS lists its permissions as SpOken. It used to
+  share the ID of the earlier MeetingDesk build, which made System Settings show
+  MeetingDesk's name and icon. On first start, everything kept under that
+  earlier ID (`com.meetingdesk.recorder`: calls, settings, speech models,
+  dictation history) is moved into the new folder, so nothing is downloaded or
+  set up again; nothing already in the new folder is overwritten. New installs
+  save recordings in a `SpOken` folder (Movies on macOS, Music on Windows); a
+  `meetily-recordings` folder from an earlier version keeps being used. It
+  installs alongside stock Meetily.
 - **Own look.** SpOken icon, a frosted-glass style and its own accent colour.
 - **Our note templates.** Sales call (the default), Internal meeting and Client
   review are built in (`frontend/src-tauri/templates/`). To add your own without

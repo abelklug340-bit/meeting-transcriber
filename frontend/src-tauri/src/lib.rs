@@ -556,6 +556,25 @@ pub fn get_language_preference_internal() -> Option<String> {
     LANGUAGE_PREFERENCE.lock().ok().map(|lang| lang.clone())
 }
 
+/// The identifier SpOken had before it had its own, from when it was called
+/// MeetingDesk. macOS lists an app's permissions under its identifier, so
+/// sharing it made System Settings show the old app's name and icon.
+const PREVIOUS_IDENTIFIER: &str = "com.meetingdesk.recorder";
+
+/// Moves what the app kept under its previous identifier (calls, settings,
+/// speech models, dictation history) into its current data folder. Runs
+/// before anything opens that folder. Returns what to log once logging is up,
+/// and whether that is a warning.
+fn carry_over_previous_data(app_data_dir: Option<PathBuf>) -> Option<(bool, String)> {
+    let new = app_data_dir?;
+    let old = new.parent()?.join(PREVIOUS_IDENTIFIER);
+    if old == new {
+        return None;
+    }
+    let report = spoken_input::carry::carry_over(&old, &new)?;
+    Some((!report.kept.is_empty(), report.describe(&old, &new)))
+}
+
 /// The commit this copy was built from, when it was built on GitHub. Every
 /// build carries the same version number, so this is what tells them apart.
 pub fn build_id() -> &'static str {
@@ -621,6 +640,10 @@ pub fn run() {
         .manage(audio::init_system_audio_state())
         .manage(summary::summary_engine::ModelManagerState(Arc::new(tokio::sync::Mutex::new(None))))
         .setup(|_app| {
+            // First, before the logger, the database or the settings open the
+            // data folder: bring over what is still under the previous identifier.
+            let carried = carry_over_previous_data(_app.path().app_data_dir().ok());
+
             // If the page never reports that it loaded, show the window anyway.
             let fallback_app = _app.handle().clone();
             std::thread::spawn(move || {
@@ -642,6 +665,11 @@ pub fn run() {
             }
 
             log::info!("Starting application...");
+            match carried {
+                Some((true, note)) => log::warn!("{}", note),
+                Some((false, note)) => log::info!("{}", note),
+                None => {}
+            }
 
             #[cfg(target_os = "windows")]
             match _app.path().resolve(

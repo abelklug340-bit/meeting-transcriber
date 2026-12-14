@@ -2,7 +2,7 @@
     "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
     "productName": "SpOken",
     "version": "0.5.0",
-    "identifier": "com.meetingdesk.recorder",
+    "identifier": "com.spoken.desktop",
     "build": {
         "frontendDist": "../out",
         "devUrl": "http://localhost:3118",
