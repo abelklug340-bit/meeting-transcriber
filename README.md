@@ -113,7 +113,10 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   cannot add words.
 - **Quality.** One choice in Settings, Dictation: Fast (compressed speech
   model) or Accurate (full-size model, 2.4 GB). It downloads what it needs
-  and switches when ready.
+  and switches when ready. Accurate is the one for a noisy room: on 150
+  public read-speech clips (18 minutes) the two were close as recorded (1.60%
+  and 1.48% of words wrong), but with hiss added so the voice stood only
+  10 dB above it, Fast got 4.14% wrong and Accurate 2.47%.
 - **Clean-up by rules, never by rewriting.** Dictation removes filler,
   repeated phrases, corrections ("four chairs no five chairs") and
   afterthoughts ("a ladder. A six foot ladder"), adds capitals, full stops
