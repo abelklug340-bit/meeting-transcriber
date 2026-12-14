@@ -642,6 +642,35 @@ jobs:
           echo "## Build Artifacts"
           find target/x86_64-pc-windows-msvc/${{ steps.build-profile.outputs.profile }}/bundle -type f \( -name "*.msi" -o -name "*.exe" \) -exec ls -lh {} \;
 
+      - name: Check the packaged CPU runtime and media tools
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem "target/x86_64-pc-windows-msvc/${{ steps.build-profile.outputs.profile }}/bundle/msi/*.msi" | Select-Object -First 1
+          if (!$msi) { throw "The Windows build produced no MSI" }
+          $root = Join-Path $env:RUNNER_TEMP "spoken-msi-check"
+          $extract = Start-Process msiexec.exe -ArgumentList "/a `"$($msi.FullName)`" /qn TARGETDIR=`"$root`"" -Wait -PassThru
+          if ($extract.ExitCode -ne 0) { throw "Could not extract the MSI ($($extract.ExitCode))" }
+          $ffmpeg = Get-ChildItem $root -Recurse -File -Filter 'ffmpeg.exe' | Select-Object -First 1
+          if (!$ffmpeg) { throw "Packaged FFmpeg is missing" }
+          $dir = $ffmpeg.Directory.FullName
+          foreach ($dll in @('onnxruntime.dll','vcruntime140.dll','vcomp140.dll')) {
+            if (!(Test-Path (Join-Path $dir $dll))) { throw "The installer is missing $dll next to its executables" }
+          }
+          if (!(Get-ChildItem $root -Recurse -File -Filter 'ffmpeg-8.0.4.tar.xz')) { throw "FFmpeg source is missing" }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $toolsVersion = (Get-Content "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt").Trim()
+          $dumpbin = "$vs\VC\Tools\MSVC\$toolsVersion\bin\Hostx64\x64\dumpbin.exe"
+          foreach ($exe in Get-ChildItem $dir -File -Filter '*.exe') {
+            $imports = & $dumpbin /nologo /dependents $exe.FullName
+            if ($LASTEXITCODE -ne 0 -or $imports -match '^\s*vulkan-1\.dll\s*$') { throw "Unexpected imports for $($exe.Name)" }
+          }
+          & $ffmpeg.FullName -v error -version
+          if ($LASTEXITCODE -ne 0) { throw "Packaged FFmpeg did not start" }
+          $reply = @('{"type":"ping"}','{"type":"shutdown"}') | & (Join-Path $dir 'llama-helper.exe')
+          if ($LASTEXITCODE -ne 0 -or !($reply -match '"pong"')) { throw "Packaged notes helper did not answer" }
+          Get-FileHash $ffmpeg.FullName -Algorithm SHA256
+
       - name: Upload artifacts
         if: ${{ github.event.inputs.upload-artifacts != 'false' }}
         uses: actions/upload-artifact@v4

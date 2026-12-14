@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import {
   chooseTeamFolder,
   getTeamFolderSettings,
+  previewTeamDirectory,
   saveTeamFolderSettings,
 } from "@/lib/teamFolder"
 
@@ -15,6 +16,7 @@ export function TeamFolderSettings() {
   const [shareReports, setShareReports] = useState(false)
   const [includeTranscript, setIncludeTranscript] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  const [agentDirectory, setAgentDirectory] = useState("")
 
   useEffect(() => {
     getTeamFolderSettings()
@@ -27,6 +29,17 @@ export function TeamFolderSettings() {
       .catch((error) => console.error("Failed to load team folder settings:", error))
       .finally(() => setLoaded(true))
   }, [])
+
+  useEffect(() => {
+    let current = true
+    setAgentDirectory("")
+    if (teamFolder) {
+      previewTeamDirectory(teamFolder, agentName).then(path => {
+        if (current) setAgentDirectory(path)
+      }).catch(() => undefined)
+    }
+    return () => { current = false }
+  }, [teamFolder, agentName])
 
   const save = async (
     change: { teamFolder?: string; agentName?: string; shareReports?: boolean; includeTranscript?: boolean },
@@ -83,7 +96,7 @@ export function TeamFolderSettings() {
       <div className="p-4 border rounded-lg bg-gray-50">
         <div className="font-medium mb-2">Folder</div>
         <div className="text-sm text-gray-600 mb-3 break-all font-mono text-xs">
-          {teamFolder || "Not set. Calls stay on this computer only."}
+          {agentDirectory || teamFolder || "Not set. Calls stay on this computer only."}
         </div>
         <div className="flex gap-2">
           <button
@@ -129,7 +142,7 @@ export function TeamFolderSettings() {
           Also copy dictation reports I save to the team folder
           <span className="block text-xs text-gray-600">
             Only when you press Report on a dictation that came out wrong. The copy holds that one
-            dictation&apos;s text, and its audio if you have switched on keeping audio for troubleshooting.
+            dictation&apos;s text. Audio is included only when you select it for that report.
             Anyone who can open the team folder can read it.
           </span>
         </span>

@@ -950,6 +950,7 @@ pub fn run() {
             export::export_meeting,
             export::api_get_meeting_library,
             export::select_team_folder,
+            export::preview_team_directory,
             export::api_delete_transcript_lines,
             hotkeys::input_get_state,
             hotkeys::input_set_settings,

@@ -122,6 +122,11 @@ pub fn agent_dir(team_folder: &str, agent_name: &str) -> Result<PathBuf, String>
 }
 
 #[tauri::command]
+pub fn preview_team_directory(team_folder: String, agent_name: String) -> Result<String, String> {
+    agent_dir(&team_folder, &agent_name).map(|path| path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
 pub async fn export_meeting(
     state: tauri::State<'_, AppState>,
     meeting_id: String,
@@ -218,6 +223,42 @@ fn write_export(notes: &std::path::Path, markdown: &str, log: &std::path::Path, 
 #[cfg(test)]
 mod export_tests {
     use super::*;
+    #[test]
+    fn windows_agent_paths_preserve_normal_names_and_distinguish_lossy_ones() {
+        let team = tempfile::tempdir().unwrap();
+        let root = team.path().to_str().unwrap();
+        let directory = |name| agent_dir(root, name).unwrap();
+        assert_eq!(directory("Ada"), team.path().join("Ada"));
+        assert_ne!(directory("A/B"), directory("A:B"));
+        assert_ne!(directory("CON.txt"), team.path().join("CON.txt"));
+        assert_ne!(directory("COM¹"), team.path().join("COM¹"));
+        assert_eq!(directory("NUL"), directory("NUL"));
+    }
+
+    #[test]
+    fn concurrent_exports_keep_both_rows_and_separate_notes() {
+        let team = tempfile::tempdir().unwrap();
+        let log = team.path().join("call-log.csv");
+        let barrier = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            for id in ["meeting-A", "meeting-B"] {
+                let log = &log;
+                let barrier = &barrier;
+                scope.spawn(move || {
+                    let filename = call_filename("2026-12-13", "Follow-up", id);
+                    let notes = log.parent().unwrap().join(&filename);
+                    let row = format::csv_row(&["2026-12-13", "Ada", "Follow-up", "", "", "", &filename, id]);
+                    barrier.wait();
+                    write_export(&notes, id, log, id, &row).unwrap();
+                    assert_eq!(std::fs::read_to_string(notes).unwrap(), id);
+                });
+            }
+        });
+        let csv = std::fs::read_to_string(log).unwrap();
+        assert_eq!(csv.lines().count(), 3);
+        assert!(csv.contains("meeting-A") && csv.contains("meeting-B"));
+    }
+
     #[test]
     fn keeps_repeated_titles_and_an_unreadable_team_log() {
         let dir = tempfile::tempdir().unwrap();

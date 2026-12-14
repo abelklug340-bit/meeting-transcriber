@@ -34,9 +34,9 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   ID, `com.spoken.desktop`, so macOS lists its permissions as SpOken. It used to
   share the ID of the earlier MeetingDesk build, which made System Settings show
   MeetingDesk's name and icon. On first start, everything kept under that
-  earlier ID (`com.meetingdesk.recorder`: calls, settings, speech models,
-  dictation history) is moved into the new folder, so nothing is downloaded or
-  set up again; nothing already in the new folder is overwritten. New installs
+  earlier ID (`com.meetingdesk.recorder`) is checked for calls, settings, speech models
+  and dictation history. The active database is copied with its committed changes.
+  A conflicting earlier database stays available in its original folder. New installs
   save recordings in a `SpOken` folder (Movies on macOS, Music on Windows); a
   `meetily-recordings` folder from an earlier version keeps being used. It
   installs alongside stock Meetily.
@@ -59,8 +59,8 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
 - **Copy buttons.** "Copy transcript", "Copy notes" and, when the notes have a
   follow-up message, "Copy follow-up".
 
-- **Dictation.** Off until turned on in Settings, Dictation and
-  dictation. Hold the key (Right Ctrl by default), speak, release: the text is
+- **Dictation.** Turn it on in Settings, Dictation. Hold your dictation key,
+  speak, then release it. The text is
   inserted wherever the cursor is. Recognition uses local Parakeet. Recent dictations
   can keep the last 20 entries, and troubleshooting audio is optional. A small capsule at
   the side of the screen moves with your voice while it is on, and shrinks to
@@ -80,7 +80,7 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   them.
 - **Call detected.** When another app starts using the microphone, SpOken asks
   whether to record. It never starts by itself, and starting still goes through
-  the consent step, which is now one click with the notice already copied.
+  a native confirmation after everyone agrees. Use **Copy notice** to put the wording on your clipboard.
 - **Chimes.** A short sound when dictation starts and finishes and when a call
   recording starts. Six styles (a short "soft pop" by default) and a mute
   switch in Settings.
@@ -112,7 +112,7 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   the last word is dropped, and Recent dictations shows how long each one
   took.
 - **Writing style and punctuation.** Settings, Dictation, Text: Standard,
-  Professional (spoken shortenings written out, full punctuation), Casual or
+  Professional (sentence capitals and closing punctuation), Casual or
   Very casual; and Fuller punctuation, which adds commas after openers and
   greetings and question marks on questions. Both are fixed rules, so they
   cannot add words.
@@ -132,8 +132,8 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   the rules were not written against.
 - **Report a wrong dictation.** In Recent dictations, Report saves what was
   pasted and what it should have been to a folder on this computer ("Show
-  reports" opens it), with the audio when the troubleshooting switch kept
-  it, the build that is installed, and what the microphone delivered.
+  reports" opens it), together with the installed build and capture details.
+  Check **Include audio in this report** to attach audio retained for that dictation.
   Nothing is uploaded; the reports are sent on by hand and become test
   cases. A switch in Settings, Calls (off unless turned on) also copies each
   saved report to `<Team folder>/<Your name>/dictation-reports/`.

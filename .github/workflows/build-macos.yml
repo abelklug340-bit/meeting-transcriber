@@ -233,6 +233,14 @@ jobs:
           declared=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$plist")
           built=$(xcrun vtool -show-build "$app/Contents/MacOS/$exe" | awk '$1 == "minos" {print $2; exit}')
           test "$declared" = 14.2 && test "$built" = "$declared"
+          media="$app/Contents/MacOS/ffmpeg"
+          "$media" -version
+          source=$(find "$app/Contents/Resources" -name ffmpeg-8.0.4.tar.xz -print -quit)
+          test -n "$source"
+          printf '%s  %s\n' 4ac09a40b68b0d5328c195b264ed92021d821bfc26dfba80c3be25c47aec2e3a "$source" | shasum -a 256 -c -
+          reply=$(printf '%s\n' '{"type":"ping"}' '{"type":"shutdown"}' | "$app/Contents/MacOS/llama-helper")
+          echo "$reply" | grep -q '"pong"'
+          shasum -a 256 "$media"
 
       - name: Verify code signing (App Bundle)
         if: ${{ github.event.inputs.sign-build == 'true' }}

@@ -49,6 +49,10 @@ export async function saveTeamFolderSettings(settings: TeamFolderSettings): Prom
   await store.save();
 }
 
+export function previewTeamDirectory(teamFolder: string, agentName: string): Promise<string> {
+  return invoke<string>('preview_team_directory', { teamFolder, agentName });
+}
+
 export async function chooseTeamFolder(): Promise<string | null> {
   return (await invoke<string | null>('select_team_folder')) ?? null;
 }
