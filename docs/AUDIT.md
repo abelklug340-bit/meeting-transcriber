@@ -226,8 +226,8 @@ was not copied. The audit pack has the full lists and diffs in
 | Same, `holdout.tsv`, 50 cases the rules were not written against | 50/50 exact |
 | `pytest eval/tests` (scorer) | 12 passed |
 | `pytest companion/tests` (needs the `mcp` package) | 27 passed, 1 skipped |
-| `bun test tests/lib/corrections.test.ts tests/lib/echo-filter.test.ts`, from `frontend/` (SpOken's front-end tests) | 15 passed |
-| `bun test tests` (all front-end tests, mostly Meetily's) | 66 passed, **14 failed** (see section 7) |
+| `bun test tests/lib/corrections.test.ts tests/lib/echo-filter.test.ts tests/hooks/summary-preflight.test.tsx`, from `frontend/` (SpOken's front-end tests) | 20 passed |
+| `bun test tests` (all front-end tests, mostly Meetily's) | 71 passed, **14 failed** (see section 7) |
 | `tsc --noEmit`, `next build` | pass |
 | `cargo check -p meetily` on Linux; `spoken-input` for Windows and Mac targets | pass |
 

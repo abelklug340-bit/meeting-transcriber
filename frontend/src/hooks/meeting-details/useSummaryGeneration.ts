@@ -447,11 +447,18 @@ export function useSummaryGeneration({
     };
   }, []);
 
-  const showPreflightError = useCallback((message: string) => {
+  // One message at a time: a repeat replaces the one on screen instead of
+  // stacking, and it offers the way out when the fix is in Notes settings.
+  const showPreflightError = useCallback((message: string, offerSettings = false) => {
     setSummaryError(message);
     setSummaryStatus('error');
-    toast.error(message);
-  }, []);
+    toast.error(message, {
+      id: 'notes-preflight',
+      ...(offerSettings && onOpenModelSettings
+        ? { action: { label: 'Open Notes settings', onClick: () => onOpenModelSettings() } }
+        : {}),
+    });
+  }, [onOpenModelSettings]);
 
   const handleGenerateSummary = useCallback(async (customPrompt: string = '') => {
     if (isModelConfigLoading) {
@@ -464,36 +471,55 @@ export function useSummaryGeneration({
       return;
     }
 
-    try {
-      if (modelConfig.provider === 'ollama') {
-        const models = await invokeTauri<unknown[]>('get_ollama_models', {
+    const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+    if (modelConfig.provider === 'ollama') {
+      let models: unknown[];
+      try {
+        models = await invokeTauri<unknown[]>('get_ollama_models', {
           endpoint: modelConfig.ollamaEndpoint || null,
         });
-        if (models.length === 0) {
-          showPreflightError('No Ollama models found. Please download gemma3:1b from Model Settings.');
-          return;
-        }
+      } catch (error) {
+        console.error('Ollama is not reachable:', error);
+        showPreflightError(
+          "Notes weren't written: Ollama isn't running on this computer. Start Ollama, or choose Built-in in Settings, Notes.",
+          true,
+        );
+        return;
       }
-      if (modelConfig.provider === 'builtin-ai') {
-        if (!modelConfig.model) {
-          showPreflightError('No built-in AI model selected. Please select a model in settings.');
-          onOpenModelSettings?.();
-          return;
-        }
-        const isReady = await invokeTauri<boolean>('builtin_ai_is_model_ready', {
+      if (models.length === 0) {
+        showPreflightError(
+          "Notes weren't written: Ollama has no models. Download one in Ollama, or choose Built-in in Settings, Notes.",
+          true,
+        );
+        return;
+      }
+    }
+    if (modelConfig.provider === 'builtin-ai') {
+      if (!modelConfig.model) {
+        showPreflightError("Notes weren't written: no built-in notes model is chosen. Pick one in Settings, Notes.", true);
+        return;
+      }
+      let isReady: boolean;
+      try {
+        isReady = await invokeTauri<boolean>('builtin_ai_is_model_ready', {
           modelName: modelConfig.model,
           refresh: true,
         });
-        if (!isReady) {
-          showPreflightError('Built-in AI model is not ready. Please check model settings.');
-          onOpenModelSettings?.();
-          return;
-        }
+      } catch (error) {
+        console.error('Built-in notes model could not start:', error);
+        showPreflightError(
+          `Notes weren't written: the built-in notes model couldn't start (${reason(error)}).`,
+          true,
+        );
+        return;
       }
-    } catch (error) {
-      console.error('Failed to validate summary model:', error);
-      showPreflightError('Failed to validate summary model. Please check model settings.');
-      return;
+      if (!isReady) {
+        showPreflightError(
+          "Notes weren't written: the built-in notes model isn't downloaded yet. Download it in Settings, Notes.",
+          true,
+        );
+        return;
+      }
     }
 
     await processSummary({
