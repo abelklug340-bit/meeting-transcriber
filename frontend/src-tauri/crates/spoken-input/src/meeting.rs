@@ -4,15 +4,8 @@
 //! The echo rule is the same one as `frontend/src/lib/echoFilter.ts` and the
 //! companion's `is_echo`; keep the three in step.
 
-use std::collections::HashMap;
-
 /// Seconds of leeway when deciding whether two lines happened together.
 const SLACK_SECONDS: f64 = 2.0;
-/// Share of a microphone line's words that must also be in the call audio.
-const MATCH_THRESHOLD: f64 = 0.65;
-/// Lines this short are only dropped on an exact match.
-const SHORT_LINE_WORDS: usize = 2;
-
 /// One transcribed line. `speaker` is "mic" (you) or "system" (the call).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
@@ -42,30 +35,18 @@ pub fn is_echo(mic: &Line, call_lines: &[&Line]) -> bool {
     if mic_words.is_empty() {
         return false;
     }
-    let nearby: Vec<&&Line> = call_lines.iter().filter(|line| together(mic, line)).collect();
-    if nearby.is_empty() {
-        return false;
-    }
-    if mic_words.len() <= SHORT_LINE_WORDS {
-        // "Yeah." from you while they talk is real; only an identical line is an echo.
-        return nearby.iter().any(|line| words(&line.text) == mic_words);
-    }
-    let mut available: HashMap<String, usize> = HashMap::new();
-    for line in &nearby {
-        for word in words(&line.text) {
-            *available.entry(word).or_insert(0) += 1;
+    let mut nearby: Vec<_> = call_lines.iter().filter(|line| together(mic, line)).collect();
+    nearby.sort_by(|a,b| a.start.total_cmp(&b.start));
+    let segments: Vec<_> = nearby.iter().map(|l| words(&l.text)).collect();
+    (0..segments.len()).any(|start| {
+        let mut remaining = mic_words.as_slice();
+        for segment in &segments[start..] {
+            let Some(rest) = remaining.strip_prefix(segment.as_slice()) else { break };
+            if rest.is_empty() { return true; }
+            remaining = rest;
         }
-    }
-    let mut matched = 0usize;
-    for word in &mic_words {
-        if let Some(left) = available.get_mut(word) {
-            if *left > 0 {
-                *left -= 1;
-                matched += 1;
-            }
-        }
-    }
-    matched as f64 / mic_words.len() as f64 >= MATCH_THRESHOLD
+        false
+    })
 }
 
 /// What adding a line did to the list.

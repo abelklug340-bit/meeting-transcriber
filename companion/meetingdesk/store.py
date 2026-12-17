@@ -41,31 +41,23 @@ def _words(text: str) -> list[str]:
     return re.findall(r"[\w']+", text.lower())
 
 
-def is_echo(mic: "Segment", others: list["Segment"], slack: float = 2.0, threshold: float = 0.7) -> bool:
-    """True when a microphone segment is just the other side's voice picked up
-    from the laptop speakers: it overlaps system audio in time and most of its
-    words appear there. Genuine crosstalk has different words and is kept."""
-    if mic.start is None or mic.end is None:
-        return False
+def is_echo(mic: "Segment", others: list["Segment"], slack: float = 2.0) -> bool:
+    """Only a complete, ordered match can hide a nearby microphone line."""
     words = _words(mic.text)
-    if len(words) < 3:
+    if not words or mic.start is None or mic.end is None:
         return False
-    nearby: dict[str, int] = {}
-    for seg in others:
-        if seg.start is None or seg.end is None:
-            continue
-        if seg.end < mic.start - slack or seg.start > mic.end + slack:
-            continue
-        for word in _words(seg.text):
-            nearby[word] = nearby.get(word, 0) + 1
-    if not nearby:
-        return False
-    matched = 0
-    for word in words:
-        if nearby.get(word, 0) > 0:
-            nearby[word] -= 1
-            matched += 1
-    return matched / len(words) >= threshold
+    nearby = sorted((s for s in others if s.start is not None and s.end is not None
+                     and s.end >= mic.start - slack and s.start <= mic.end + slack), key=lambda s: s.start)
+    segments = [_words(s.text) for s in nearby]
+    for start in range(len(segments)):
+        offset = 0
+        for segment in segments[start:]:
+            if segment != words[offset:offset + len(segment)]:
+                break
+            offset += len(segment)
+            if offset == len(words):
+                return True
+    return False
 
 
 def format_time(seconds: float | None) -> str:

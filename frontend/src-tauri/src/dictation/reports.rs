@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
+use tauri_plugin_store::StoreExt;
 
 const FOLDER: &str = "dictation-reports";
 
@@ -16,6 +17,8 @@ const FOLDER: &str = "dictation-reports";
 pub struct Report {
     /// The dictation's id in Recent dictations (when it was dictated).
     id: u64,
+    #[serde(default)]
+    include_audio: bool,
     pasted: String,
     should_be: String,
     /// What was recognised before any clean-up changed it, when known.
@@ -51,7 +54,8 @@ fn folder(app: &AppHandle) -> Result<PathBuf, String> {
 
 /// Save a report on this computer and, when asked, a copy for the team.
 #[tauri::command]
-pub fn dictation_report_save(app: AppHandle, report: Report, share: Option<ShareWith>) -> Result<Saved, String> {
+pub fn dictation_report_save(window: tauri::WebviewWindow, app: AppHandle, report: Report, share: Option<ShareWith>) -> Result<Saved, String> {
+    if window.label() != "main" { return Err("Open Recent dictations to save a report".into()); }
     if report.should_be.trim().is_empty() {
         return Err("Type what the text should have been".into());
     }
@@ -74,6 +78,12 @@ pub fn dictation_report_save(app: AppHandle, report: Report, share: Option<Share
     };
     // A team folder that cannot be reached must not stop the report being saved here.
     let team = share.map(|with| {
+        let settings = app.store("team-folder.json").map_err(|e| e.to_string())?;
+        let stored = |key| settings.get(key).and_then(|v| v.as_str().map(|s| s.trim().to_string())).unwrap_or_default();
+        if settings.get("shareReports").and_then(|v| v.as_bool()) != Some(true)
+            || stored("teamFolder") != with.team_folder || stored("agentName") != with.agent_name {
+            return Err("The report-sharing destination changed. Reopen the report to confirm it.".to_string());
+        }
         crate::export::agent_dir(&with.team_folder, &with.agent_name).map(|dir| dir.join(FOLDER).join(&name))
     });
     let (share_dir, mut share_problem) = match team {
@@ -81,7 +91,9 @@ pub fn dictation_report_save(app: AppHandle, report: Report, share: Option<Share
         Some(Err(problem)) => (None, Some(problem)),
         None => (None, None),
     };
-    let audio = super::debug_audio::folder_for(&app, report.id);
+    let _io = super::debug_audio::FILES.lock().map_err(|_| "Audio storage is busy")?;
+    let audio = (report.include_audio && crate::hotkeys::settings().dictation_keep_audio)
+        .then(|| super::debug_audio::folder_for(&app, report.id)).flatten();
     let saved = spoken_input::report::save(&dir, &text, audio.as_deref(), share_dir.as_deref())
         .map_err(|e| format!("Could not save the report: {e}"))?;
     let shared_to = match saved.shared {

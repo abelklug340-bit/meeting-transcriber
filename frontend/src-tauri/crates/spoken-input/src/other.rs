@@ -36,6 +36,8 @@ pub fn combo_warning(_keys: &[Key]) -> Option<&'static str> {
 pub fn raise_audio_thread() -> bool {
     false
 }
+pub fn insert_text(_: &str) -> Result<(), String> { Err("Text insertion requires Windows or macOS".into()) }
+
 pub fn send_paste() -> Result<(), String> {
     Err("Pasting is not supported on this system".into())
 }

@@ -5,8 +5,7 @@
  * SpOken transcribes two channels: the call audio ("system") and the
  * microphone ("mic"). Without headphones the microphone hears the speakers,
  * so the other side's words are transcribed a second time. A microphone line
- * is treated as an echo when it overlaps call-audio lines in time and most of
- * its words appear in them. Different words at the same moment are genuine
+ * is treated as an echo when it overlaps call-audio lines in time and the same words occur in the same order. Different words at the same moment are genuine
  * cross-talk and are kept.
  *
  * The same rule lives in the companion (`is_echo` in companion/meetingdesk/store.py).
@@ -21,11 +20,6 @@ export interface EchoLine {
 
 /** Seconds of leeway when deciding whether two lines happened together. */
 const SLACK_SECONDS = 2;
-/** Share of a microphone line's words that must also be in the call audio. */
-const MATCH_THRESHOLD = 0.65;
-/** Lines this short are only dropped on an exact match. */
-const SHORT_LINE_WORDS = 2;
-
 function words(text: string): string[] {
   return text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
 }
@@ -48,29 +42,16 @@ export function isEcho(mic: EchoLine, callLines: EchoLine[]): boolean {
     const other = span(line);
     return other !== null && other[1] >= micSpan[0] - SLACK_SECONDS && other[0] <= micSpan[1] + SLACK_SECONDS;
   });
-  if (nearby.length === 0) return false;
-
-  if (micWords.length <= SHORT_LINE_WORDS) {
-    // "Yeah." from you while they talk is real; only an identical line is an echo.
-    const joined = micWords.join(' ');
-    return nearby.some((line) => words(line.text).join(' ') === joined);
-  }
-
-  const available = new Map<string, number>();
-  for (const line of nearby) {
-    for (const word of words(line.text)) {
-      available.set(word, (available.get(word) ?? 0) + 1);
+  const ordered = nearby.sort((a, b) => a.audio_start_time! - b.audio_start_time!).map(l => words(l.text));
+  return ordered.some((_, start) => {
+    let offset = 0;
+    for (const segment of ordered.slice(start)) {
+      if (!segment.every((word, i) => word === micWords[offset + i])) return false;
+      offset += segment.length;
+      if (offset === micWords.length) return true;
     }
-  }
-  let matched = 0;
-  for (const word of micWords) {
-    const left = available.get(word) ?? 0;
-    if (left > 0) {
-      available.set(word, left - 1);
-      matched += 1;
-    }
-  }
-  return matched / micWords.length >= MATCH_THRESHOLD;
+    return false;
+  });
 }
 
 /** The microphone lines that are echoes of the call audio. */

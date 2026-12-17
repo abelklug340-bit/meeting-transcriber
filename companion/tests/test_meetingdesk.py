@@ -146,7 +146,7 @@ class SpeakerTests(Base):
 
     def test_echo_of_the_other_side_is_dropped_but_crosstalk_kept(self):
         self.add("So the premium would be two hundred a month for the family plan", 20.0, 25.0, "system")
-        self.add("the premium would be two hundred a month for the family", 20.4, 25.2, "mic")  # echo
+        self.add("So the premium would be two hundred a month for the family plan", 20.4, 25.2, "mic")  # exact echo
         self.add("Sorry, can you repeat the deductible first", 22.0, 24.0, "mic")  # real interruption
         self.add("the premium would be two hundred a month for the family plan", 300.0, 305.0, "mic")  # later
         texts = [(s.speaker, s.text) for s in self.store.segments("meeting-b") if s.start and s.start >= 20]

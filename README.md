@@ -14,7 +14,7 @@ Status:
 |---|---|
 | `eval/` accuracy scoring tool | Built and tested |
 | `companion/` search, exports, note templates, Claude connector | Built and tested against Meetily's database schema; not yet run against a live Meetily install |
-| Recorder (`frontend/`, `llama-helper/`): Meetily fork with You/Them labels and a consent step | Code compiles and type-checks; **not yet run on a Mac or Windows machine** |
+| Recorder (`frontend/`, `llama-helper/`): Meetily fork with You/Them labels and a consent step | Installer and credential checks run on Windows and Apple Silicon. Microphone capture, text insertion and screen sharing still need installed-device testing |
 
 ## The recorder (SpOken)
 
@@ -24,7 +24,7 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   separately, so every line is tagged with who said it. Labels appear in the
   app, in copied transcripts, in the text sent for AI summaries, and in the companion.
 - **Consent step.** Every recording start shows a dialog with a notice to paste
-  into the meeting chat and a box to confirm everyone knows. Without the
+  into the meeting chat and a native button to confirm everyone agrees. Without the
   confirmation nothing is recorded. Each confirmation is logged on the laptop.
 - **No updates from upstream.** The auto-updater is off; otherwise it would
   replace this app with stock Meetily.
@@ -34,9 +34,9 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   ID, `com.spoken.desktop`, so macOS lists its permissions as SpOken. It used to
   share the ID of the earlier MeetingDesk build, which made System Settings show
   MeetingDesk's name and icon. On first start, everything kept under that
-  earlier ID (`com.meetingdesk.recorder`: calls, settings, speech models,
-  dictation history) is moved into the new folder, so nothing is downloaded or
-  set up again; nothing already in the new folder is overwritten. New installs
+  earlier ID (`com.meetingdesk.recorder`) is checked for calls, settings, speech models
+  and dictation history. The active database is copied with its committed changes.
+  A conflicting earlier database stays available in its original folder. New installs
   save recordings in a `SpOken` folder (Movies on macOS, Music on Windows); a
   `meetily-recordings` folder from an earlier version keeps being used. It
   installs alongside stock Meetily.
@@ -50,26 +50,23 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
 
 - **Notes write themselves.** After a recording stops, notes are generated with
   the default template, as long as a notes model is set in Settings.
-- **Team folder.** In Settings, Calls, choose a shared folder (for example one
-  synced by Google Drive) and enter your name. Each call is copied to
-  `<Team folder>/<Your name>/` as a Markdown file with the notes and transcript,
-  and gets one row in your own `call-log.csv` there. Every agent has their own
-  log so synced laptops never write to the same file.
+- **Team folder.** Choose a folder and agent name in Settings. New calls made
+  with that destination selected share notes and a call-log row. Full transcripts
+  require the separate sharing switch. Use Export to share an older call.
 - **Library.** A screen listing every call with date, length, notes status and a
   preview, with search across everything said, filters, export and delete.
   Hovering a call in the sidebar shows the same preview.
 - **Copy buttons.** "Copy transcript", "Copy notes" and, when the notes have a
   follow-up message, "Copy follow-up".
 
-- **Dictation.** Off until turned on in Settings, Dictation and
-  dictation. Hold the key (Right Ctrl by default), speak, release: the text is
-  pasted wherever the cursor is. It uses the local Parakeet model, saves
-  nothing, and does no clean-up beyond punctuation. A small capsule at
+- **Dictation.** Turn it on in Settings, Dictation. Hold your dictation key,
+  speak, then release it. The text is
+  inserted wherever the cursor is. Recognition uses local Parakeet. Recent dictations
+  can keep the last 20 entries, and troubleshooting audio is optional. A small capsule at
   the side of the screen moves with your voice while it is on, and shrinks to
   a see-through dot when idle; its position and the dot are settings. On a Mac it needs Accessibility permission.
-- **Tidy dictation.** "Um", "uh" and stuttered words are dropped, and saying
-  "scratch that" throws away the sentence you just said. An optional,
-  experimental second pass uses the local notes model to fix grammar.
+- **Tidy dictation.** Default cleanup handles fillers and stutters. Spoken edits
+  such as “scratch that” require the separate correction switch. AI rewriting is off.
 - **Your words.** A list in Settings, Dictation (`Etna => Aetna`, or just
   `UnitedHealthcare`) is applied to dictation and to new call transcripts.
 - **First run.** After setup, SpOken asks what you use it for (insurance
@@ -83,7 +80,7 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   them.
 - **Call detected.** When another app starts using the microphone, SpOken asks
   whether to record. It never starts by itself, and starting still goes through
-  the consent step, which is now one click with the notice already copied.
+  a native confirmation after everyone agrees. Use **Copy notice** to put the wording on your clipboard.
 - **Chimes.** A short sound when dictation starts and finishes and when a call
   recording starts. Six styles (a short "soft pop" by default) and a mute
   switch in Settings.
@@ -100,8 +97,9 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   speaker echo removed), has a Stop button and Copy transcript, and answers
   questions about the call so far: three one-click ones (Catch me up, Action
   items, Open questions) or anything you type. It shrinks to a small pill
-  with the timer, can be dragged anywhere, and by default is kept out of
-  screen shares and screenshots. Answers come from the notes model chosen in
+  with the timer and can be dragged anywhere. Presentation privacy hides the
+  live window on Mac. Windows can request capture protection. Close the window
+  before sharing when a viewer must not see it. Answers come from the notes model chosen in
   Settings, Notes: a local model is free and private but slower and less
   sharp, and only reads the most recent part of a long call; an online model
   sends the transcript so far to that provider. Switches are in Settings,
@@ -114,7 +112,7 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   the last word is dropped, and Recent dictations shows how long each one
   took.
 - **Writing style and punctuation.** Settings, Dictation, Text: Standard,
-  Professional (spoken shortenings written out, full punctuation), Casual or
+  Professional (sentence capitals and closing punctuation), Casual or
   Very casual; and Fuller punctuation, which adds commas after openers and
   greetings and question marks on questions. Both are fixed rules, so they
   cannot add words.
@@ -124,8 +122,7 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   public read-speech clips (18 minutes) the two were close as recorded (1.60%
   and 1.48% of words wrong), but with hiss added so the voice stood only
   10 dB above it, Fast got 4.14% wrong and Accurate 2.47%.
-- **Clean-up by rules, never by rewriting.** Dictation removes filler,
-  repeated phrases, corrections ("four chairs no five chairs") and
+- **Clean-up by rules, never by rewriting.** Optional spoken edits remove repeated phrases, corrections ("four chairs no five chairs") and
   afterthoughts ("a ladder. A six foot ladder"), adds capitals, full stops
   and times, and can take spoken punctuation ("new line", "comma"). The
   rules can only remove words and fix punctuation. An AI rewrite tier was
@@ -135,8 +132,8 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
   the rules were not written against.
 - **Report a wrong dictation.** In Recent dictations, Report saves what was
   pasted and what it should have been to a folder on this computer ("Show
-  reports" opens it), with the audio when the troubleshooting switch kept
-  it, the build that is installed, and what the microphone delivered.
+  reports" opens it), together with the installed build and capture details.
+  Check **Include audio in this report** to attach audio retained for that dictation.
   Nothing is uploaded; the reports are sent on by hand and become test
   cases. A switch in Settings, Calls (off unless turned on) also copies each
   saved report to `<Team folder>/<Your name>/dictation-reports/`.
@@ -164,12 +161,10 @@ The desktop app in `frontend/` is Meetily 0.5.0 (upstream commit `2166bc6`) with
 - **Checks.** Every push runs the text tests and the clean-up bench
   (`.github/workflows/checks.yml`), and both installer builds refuse to
   build if any known case adds or loses a word.
-- **Troubleshooting audio.** Settings, Dictation, More options: "Keep the
-  audio of my last dictation". Off by default. When on, the most recent
-  dictation's audio is saved on this computer at each stage (as the
-  microphone delivered it, mixed to one channel, and as handed to the speech
-  model) with a note of the microphone and what was heard. Each dictation
-  replaces the one before, and turning it off deletes the files.
+- **Troubleshooting audio.** When enabled, this keeps up to five recent
+  dictations locally with the microphone input, single-channel audio and
+  recognizer input. Saving any of these with a report requires a separate
+  choice on that report. Turning the setting off clears the rolling files.
 - **Settings.** Six tabs: General, Dictation, Calls, Transcription, Notes and
   Advanced. Rarely used options sit under "More options" in each group.
 - **Dark mode.** Settings, General, Appearance: match the computer (the
@@ -182,12 +177,10 @@ Known limits:
 
 - "Them" is everyone on the other side as one speaker. Telling remote people
   apart is not built yet.
-- Headphones give the cleanest transcript. On laptop speakers the microphone
-  also hears the other side, which would show their lines twice. SpOken removes
-  the echo it can recognise, live and when the call is saved, and a call saved
-  earlier can be cleaned with **Remove doubled lines** on its page. The match
-  is on wording, so a pair that was transcribed very differently can remain,
-  and something you said over the other person can be lost with the echo.
+- Headphones reduce speaker echo. When the microphone picks up the other side,
+  the live view can hide an exact repeated segment. SpOken saves both original
+  speaker transcripts. You can choose **Remove doubled lines** for a saved
+  call. Two people who say the same words at the same time can look like an echo.
 - Imported recordings have no You/Them labels, because an imported file is a
   single mixed track.
 

@@ -39,11 +39,22 @@ pub fn create_meeting_folder(
 ) -> Result<PathBuf> {
     let timestamp = Utc::now().format("%Y-%m-%d_%H-%M").to_string();
     let sanitized_name = sanitize_filename(meeting_name);
-    let folder_name = format!("{}_{}", sanitized_name, timestamp);
-    let meeting_folder = base_path.join(folder_name);
-
-    // Create main meeting folder
-    std::fs::create_dir_all(&meeting_folder)?;
+    // Reserve room for both the timestamp and an identity on collision.
+    let title = &sanitized_name[..sanitized_name.floor_char_boundary(180)];
+    let folder_name = format!("{title}_{timestamp}");
+    // create_dir claims a fresh directory atomically. A second call or import
+    // in the same minute must never write into the first call's folder.
+    std::fs::create_dir_all(base_path)?;
+    let mut meeting_folder = base_path.join(&folder_name);
+    loop {
+        match std::fs::create_dir(&meeting_folder) {
+            Ok(()) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                meeting_folder = base_path.join(format!("{folder_name}_{}", uuid::Uuid::new_v4().simple()));
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
 
     // Only create .checkpoints subdirectory if requested (when auto_save is true)
     if create_checkpoints_dir {

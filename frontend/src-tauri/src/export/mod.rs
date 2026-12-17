@@ -38,22 +38,54 @@ fn notes_markdown(result: Option<&str>) -> Option<String> {
     if raw.is_empty() {
         return None;
     }
-    let text = match serde_json::from_str::<serde_json::Value>(raw) {
-        Ok(serde_json::Value::Object(map)) => ["markdown", "text", "content"]
-            .iter()
-            .find_map(|key| map.get(*key).and_then(|v| v.as_str()).map(str::to_string)),
-        Ok(serde_json::Value::String(s)) => Some(s),
-        Ok(_) => None,
-        Err(_) => Some(raw.to_string()),
-    }?;
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_string())
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else { return Some(raw.to_owned()) };
+    fn inline(v: &serde_json::Value) -> String {
+        match v {
+            serde_json::Value::String(text) => text.clone(),
+            serde_json::Value::Array(items) => items.iter().map(inline).collect(),
+            _ => v.get("text").or_else(|| v.get("content")).map(inline).unwrap_or_default(),
+        }
+    }
+    fn blocks(value: &serde_json::Value, out: &mut Vec<String>) {
+        if let Some(items) = value.as_array() {
+            for item in items {
+                let text = inline(item);
+                if !text.trim().is_empty() { out.push(text); }
+                if let Some(children) = item.get("children") { blocks(children, out); }
+            }
+        }
+    }
+    if let Some(text) = value.as_str().or_else(|| ["markdown", "text", "content"].iter()
+        .filter_map(|key| value.get(key)?.as_str()).find(|s| !s.trim().is_empty())) {
+        return (!text.trim().is_empty()).then(|| text.trim().to_owned());
+    }
+    let mut lines = Vec::new();
+    if let Some(stored) = value.get("summary_json").or_else(|| value.as_array().map(|_| &value)) {
+        blocks(stored, &mut lines);
+    } else if let Some(map) = value.as_object() {
+        for section in map.values().filter(|v| v.get("blocks").is_some()) {
+            if let Some(title) = section["title"].as_str() { lines.push(format!("## {title}")); }
+            blocks(&section["blocks"], &mut lines);
+        }
+    }
+    (!lines.is_empty()).then(|| lines.join("\n\n"))
+}
+
+fn digest(value: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(value.as_bytes()))
+}
+
+fn call_filename(date: &str, title: &str, id: &str) -> String {
+    let key = uuid::Uuid::parse_str(id.strip_prefix("meeting-").unwrap_or(id))
+        .map(|uuid| uuid.to_string()).unwrap_or_else(|_| digest(id));
+    format!("{date} {} ({key}).md", format::sanitize_file_name(title))
 }
 
 /// The date part (`YYYY-MM-DD`) of a stored timestamp.
 fn date_part(created_at: &str) -> String {
     let date: String = created_at.chars().take(10).collect();
-    if date.len() == 10 && date.chars().filter(|c| *c == '-').count() == 2 {
+    if chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d").is_ok() {
         date
     } else {
         "undated".to_string()
@@ -77,7 +109,21 @@ pub fn agent_dir(team_folder: &str, agent_name: &str) -> Result<PathBuf, String>
     }
     let agent = format::collapse_whitespace(agent_name);
     let name = if agent.is_empty() { "Unnamed agent".to_string() } else { format::sanitize_file_name(&agent) };
-    Ok(root.join(name))
+    let base = name.split('.').next().unwrap_or("").to_uppercase();
+    let reserved = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || ["COM", "LPT"].iter().any(|prefix| base.strip_prefix(prefix)
+            .is_some_and(|n| matches!(n, "1"|"2"|"3"|"4"|"5"|"6"|"7"|"8"|"9"|"¹"|"²"|"³")));
+    // Ordinary existing agent folders keep their paths. Invalid or lossy names
+    // receive a stable prefix so sanitizing two different names cannot merge them.
+    let component = if reserved || (!agent.is_empty() && name != agent_name.trim()) {
+        format!("{}-{name}", &digest(agent_name)[..16])
+    } else { name };
+    Ok(root.join(component))
+}
+
+#[tauri::command]
+pub fn preview_team_directory(team_folder: String, agent_name: String) -> Result<String, String> {
+    agent_dir(&team_folder, &agent_name).map(|path| path.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -86,6 +132,7 @@ pub async fn export_meeting(
     meeting_id: String,
     team_folder: String,
     agent_name: String,
+    include_transcript: bool,
 ) -> Result<ExportResult, String> {
     let agent_dir = agent_dir(&team_folder, &agent_name)?;
     let pool = state.db_manager.pool();
@@ -127,19 +174,13 @@ pub async fn export_meeting(
         .iter()
         .map(|r| Line { start_seconds: r.1, speaker: r.3.as_deref(), text: r.0.as_str() })
         .collect();
-    let markdown = format::build_markdown(&title, &date, &agent, &length, notes.as_deref(), &lines);
+    let markdown = format::build_markdown(&title, &date, &agent, &length, notes.as_deref(), &lines, include_transcript);
 
     std::fs::create_dir_all(&agent_dir)
         .map_err(|e| format!("Could not create a folder in the team folder: {}", e))?;
 
-    // The short call ID keeps two calls with the same title on the same day apart,
-    // and makes a re-export overwrite the same file.
-    let short_id: String = meeting_id.chars().filter(|c| c.is_ascii_alphanumeric()).take(6).collect();
-    let file_name = format!("{} {} ({}).md", date, format::sanitize_file_name(&title), short_id);
+    let file_name = call_filename(&date, &title, &meeting_id);
     let notes_path = agent_dir.join(&file_name);
-    std::fs::write(&notes_path, markdown)
-        .map_err(|e| format!("Could not write the notes file: {}", e))?;
-
     let (outcome, next_step) = match notes.as_deref() {
         Some(n) => (format::section_as_cell(n, "Outcome"), format::section_as_cell(n, "Next step")),
         None => (String::new(), String::new()),
@@ -148,15 +189,88 @@ pub async fn export_meeting(
         &date, &agent, &title, &length, &outcome, &next_step, &file_name, &meeting_id,
     ]);
     let log_path = agent_dir.join("call-log.csv");
-    let existing = std::fs::read_to_string(&log_path).unwrap_or_default();
-    std::fs::write(&log_path, format::upsert_csv_row(&existing, &meeting_id, &row))
-        .map_err(|e| format!("Could not update the call log: {}", e))?;
+    write_export(&notes_path, &markdown, &log_path, &meeting_id, &row)
+        .map_err(|e| format!("Could not save this call. Check the team folder and call-log.csv: {e}"))?;
 
     Ok(ExportResult {
         notes_file: notes_path.to_string_lossy().to_string(),
         log_file: log_path.to_string_lossy().to_string(),
         had_notes: notes.is_some(),
     })
+}
+
+fn write_export(notes: &std::path::Path, markdown: &str, log: &std::path::Path, id: &str, row: &str) -> std::io::Result<()> {
+    use std::{fs, io::{self, Write}};
+    let dir = log.parent().ok_or_else(|| io::Error::other("Missing team folder"))?;
+    let lock = fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(dir.join(".spoken-export.lock"))?;
+    lock.lock()?;
+    let existing = match fs::read_to_string(log) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    let atomic_write = |path: &std::path::Path, body: &str| -> io::Result<()> {
+        let mut pending = tempfile::NamedTempFile::new_in(dir)?;
+        pending.write_all(body.as_bytes())?;
+        pending.as_file().sync_all()?;
+        pending.persist(path).map_err(|e| e.error)?;
+        Ok(())
+    };
+    atomic_write(notes, markdown)?;
+    atomic_write(log, &format::upsert_csv_row(&existing, id, row))
+}
+
+#[cfg(test)]
+mod export_tests {
+    use super::*;
+    #[test]
+    fn windows_agent_paths_preserve_normal_names_and_distinguish_lossy_ones() {
+        let team = tempfile::tempdir().unwrap();
+        let root = team.path().to_str().unwrap();
+        let directory = |name| agent_dir(root, name).unwrap();
+        assert_eq!(directory("Ada"), team.path().join("Ada"));
+        assert_ne!(directory("A/B"), directory("A:B"));
+        assert_ne!(directory("CON.txt"), team.path().join("CON.txt"));
+        assert_ne!(directory("COM¹"), team.path().join("COM¹"));
+        assert_eq!(directory("NUL"), directory("NUL"));
+    }
+
+    #[test]
+    fn concurrent_exports_keep_both_rows_and_separate_notes() {
+        let team = tempfile::tempdir().unwrap();
+        let log = team.path().join("call-log.csv");
+        let barrier = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            for id in ["meeting-A", "meeting-B"] {
+                let log = &log;
+                let barrier = &barrier;
+                scope.spawn(move || {
+                    let filename = call_filename("2026-12-13", "Follow-up", id);
+                    let notes = log.parent().unwrap().join(&filename);
+                    let row = format::csv_row(&["2026-12-13", "Ada", "Follow-up", "", "", "", &filename, id]);
+                    barrier.wait();
+                    write_export(&notes, id, log, id, &row).unwrap();
+                    assert_eq!(std::fs::read_to_string(notes).unwrap(), id);
+                });
+            }
+        });
+        let csv = std::fs::read_to_string(log).unwrap();
+        assert_eq!(csv.lines().count(), 3);
+        assert!(csv.contains("meeting-A") && csv.contains("meeting-B"));
+    }
+
+    #[test]
+    fn keeps_repeated_titles_and_an_unreadable_team_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = call_filename("2026-12-13", "Follow-up", "meeting-A");
+        let b = call_filename("2026-12-13", "Follow-up", "meeting-B");
+        assert_ne!(a, b);
+        let log = dir.path().join("call-log.csv");
+        std::fs::write(&log, [255, 254, 65, 0]).unwrap();
+        assert!(write_export(&dir.path().join(a), "new", &log, "A", "row").is_err());
+        assert_eq!(std::fs::read(log).unwrap(), [255, 254, 65, 0]);
+        assert_eq!(notes_markdown(Some(r#"{"summary_json":[{"content":[{"type":"text","text":"Call Friday"}]}]}"#)).unwrap(), "Call Friday");
+    }
 }
 
 #[tauri::command]

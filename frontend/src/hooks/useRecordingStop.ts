@@ -6,7 +6,7 @@ import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useRecordingState, RecordingStatus } from '@/contexts/RecordingStateContext';
 import { storageService } from '@/services/storageService';
-import { removeEchoes } from '@/lib/echoFilter';
+import { takeRecordingShare } from '@/lib/teamFolder';
 import { transcriptService } from '@/services/transcriptService';
 import Analytics from '@/lib/analytics';
 import {
@@ -129,6 +129,7 @@ export function useRecordingStop(
       return;
     }
     stopInProgressRef.current = true;
+    const shareFinishedRecording = takeRecordingShare();
 
     // Set status to STOPPING immediately
     setStatus(RecordingStatus.STOPPING);
@@ -239,8 +240,7 @@ export function useRecordingStop(
         setStatus(RecordingStatus.SAVING, 'Saving meeting to database...');
 
         // Get fresh transcript state (ALL transcripts including late ones)
-        // Echoed microphone lines are dropped so the saved call has each line once
-        const freshTranscripts = removeEchoes([...transcriptsRef.current]);
+        const freshTranscripts = [...transcriptsRef.current];
 
         // Get folder_path and meeting_name from recording-stopped event
         const folderPath = sessionStorage.getItem('last_recording_folder_path');
@@ -267,6 +267,8 @@ export function useRecordingStop(
             throw new Error('No meeting ID received from save operation');
           }
 
+          await shareFinishedRecording(meetingId).catch(error =>
+            toast.error('Call saved locally. Could not copy it to the team folder.', { description: String(error) }));
           let shouldDetectSummaryLanguage = false;
           try {
             shouldDetectSummaryLanguage = !(await applyPinnedSummaryLanguageToMeeting(meetingId));

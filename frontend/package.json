@@ -4,6 +4,7 @@
     "private": true,
     "main": "electron/main.js",
     "scripts": {
+        "test": "bun test --isolate tests",
         "dev": "next dev -p 3118",
         "build": "next build",
         "export": "next export",

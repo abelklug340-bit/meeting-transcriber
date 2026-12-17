@@ -19,7 +19,7 @@ interface Entry {
   text: string
   pasted: boolean
   timing?: Timing | null
-  /** What was recognised, when the AI clean-up changed it. */
+  /** What the recognizer returned, when available. */
   original?: string | null
   /** "used", or "skipped: " and the reason. */
   rewrite?: string | null
@@ -85,10 +85,11 @@ export function DictationHistory({
   // The dictations whose audio is still kept on this computer.
   const [kept, setKept] = useState<number[]>([])
   // Set while the Report box is open, when the report will also go to the team folder.
-  const [sharing, setSharing] = useState(false)
+  const [sharing, setSharing] = useState<Awaited<ReturnType<typeof reportSharing>>>(null)
   const [editing, setEditing] = useState<number | null>(null)
   // The same box serves Fix and Report; this says which one is open.
   const [reporting, setReporting] = useState(false)
+  const [includeAudio, setIncludeAudio] = useState(false)
   const [draft, setDraft] = useState("")
   const [offers, setOffers] = useState<{ id: number; corrections: Correction[] } | null>(null)
 
@@ -109,6 +110,15 @@ export function DictationHistory({
     }
     // Turning the keep-audio switch off deletes the kept audio.
   }, [refresh, troubleshooting])
+
+  useEffect(() => {
+    if (!reporting || editing === null) return
+    let current = true
+    reportSharing().then(destination => {
+      if (current) setSharing(destination)
+    }).catch(() => undefined)
+    return () => { current = false }
+  }, [editing, reporting])
 
   const copy = async (text: string) => {
     try {
@@ -135,11 +145,14 @@ export function DictationHistory({
     if (!shouldBe) return
     const config = await invoke<{ provider?: string; model?: string } | null>("api_get_transcript_config").catch(() => null)
     // Read again at the moment of saving: the switch may have changed since the box opened.
-    const share = await reportSharing().catch(() => null)
+    const latest = await reportSharing().catch(() => null)
+    const share = sharing && latest && sharing.teamFolder === latest.teamFolder &&
+      sharing.agentName === latest.agentName ? sharing : null
     try {
       const saved = await invoke<SavedReport>("dictation_report_save", {
         report: {
           id: entry.id,
+          includeAudio: includeAudio && troubleshooting && kept.includes(entry.id),
           pasted: entry.text,
           shouldBe,
           asSpoken: entry.original ?? null,
@@ -164,13 +177,10 @@ export function DictationHistory({
 
   const openReport = (entry: Entry) => {
     setDraft(entry.text)
-    setReporting(true)
+    setIncludeAudio(false); setReporting(true)
     setEditing(entry.id)
     setOffers(null)
-    setSharing(false)
-    reportSharing()
-      .then((share) => setSharing(share !== null))
-      .catch(() => undefined)
+    setSharing(null)
   }
 
   const remember = async (correction: Correction) => {
@@ -209,7 +219,7 @@ export function DictationHistory({
               <span>{when(entry.id)}</span>
               {entry.timing && <span title="From letting go of the key to the text being pasted">{took(entry.timing)}</span>}
               {!entry.pasted && <span className="text-amber-700">Not pasted</span>}
-              {entry.original && <span>Cleaned up</span>}
+              {entry.original && entry.original !== entry.text && <span>Text changed</span>}
               {kept.includes(entry.id) && <span title="This dictation's audio is still kept on this computer">Audio kept</span>}
             </div>
             {skipped(entry) && <p className="mb-1 text-xs text-amber-700">{skipped(entry)}</p>}
@@ -226,13 +236,14 @@ export function DictationHistory({
                 {reporting && (
                   <p className="mt-1 text-xs text-gray-600">
                     Correct the text to what you actually said, then save.{" "}
-                    {kept.includes(entry.id)
-                      ? "This dictation's audio is still kept and goes into the report. "
-                      : "The audio is not kept, so the report holds the text only. "}
+                    {includeAudio && troubleshooting && kept.includes(entry.id) ? "Includes microphone audio. " : "Text only. "}
                     {sharing
-                      ? "The report is saved on this computer and copied to the team folder."
+                      ? `The report is saved on this computer and copied to ${sharing.teamFolder}.`
                       : "The report stays on this computer until you send it."}
                   </p>
+                )}
+                {reporting && troubleshooting && kept.includes(entry.id) && (
+                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={includeAudio} onChange={e => setIncludeAudio(e.target.checked)} /> Include audio in this report</label>
                 )}
                 <div className="flex flex-wrap gap-2 mt-2">
                   <button className={buttonClass} onClick={() => (reporting ? saveReport(entry) : saveFix(entry))}>
@@ -246,7 +257,7 @@ export function DictationHistory({
             ) : (
               <>
                 <p className="text-sm text-gray-800 whitespace-pre-wrap line-clamp-4">{entry.text}</p>
-                {entry.original && (
+                {entry.original && entry.original !== entry.text && (
                   <div className="mt-2 p-2 rounded-md border border-gray-200 bg-white">
                     <div className="flex items-center justify-between gap-2 text-xs text-gray-500">
                       <span>As spoken, before the clean-up</span>

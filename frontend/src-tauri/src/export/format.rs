@@ -24,7 +24,10 @@ pub fn sanitize_file_name(name: &str) -> String {
         .collect();
     let collapsed = collapse_whitespace(&cleaned);
     let trimmed = collapsed.trim_matches(|c: char| c == '.' || c == ' ');
-    let limited: String = trimmed.chars().take(80).collect();
+    // Leave room in a filename for the date, full call identity and extension.
+    let limited: String = trimmed.char_indices().take(80)
+        .take_while(|(offset, c)| offset + c.len_utf8() <= 150)
+        .map(|(_, c)| c).collect();
     let limited = limited.trim_end_matches(|c: char| c == '.' || c == ' ');
     if limited.is_empty() {
         "Untitled".to_string()
@@ -223,6 +226,7 @@ pub fn build_markdown(
     length: &str,
     notes: Option<&str>,
     lines: &[Line],
+    include_transcript: bool,
 ) -> String {
     let mut out = format!("# {}\n\n", collapse_whitespace(title));
     out.push_str(&format!("- Date: {}\n", date));
@@ -237,6 +241,7 @@ pub fn build_markdown(
         Some(notes) => out.push_str(notes),
         None => out.push_str("_No notes have been written for this call yet._"),
     }
+    if !include_transcript { out.push('\n'); return out; }
     out.push_str("\n\n## Transcript\n\n");
     if lines.is_empty() {
         out.push_str("_No transcript._\n");
@@ -266,6 +271,7 @@ mod tests {
         assert_eq!(sanitize_file_name("  ..  "), "Untitled");
         assert_eq!(sanitize_file_name("trailing dot."), "trailing dot");
         assert_eq!(sanitize_file_name(&"x".repeat(200)).chars().count(), 80);
+        assert_eq!(sanitize_file_name(&"📞".repeat(80)), "📞".repeat(37));
         assert_eq!(sanitize_file_name("Zoë\tCall\n2"), "Zoë Call 2");
     }
 
@@ -356,11 +362,11 @@ mod tests {
             Line { start_seconds: None, speaker: None, text: "Imported line" },
             Line { start_seconds: Some(12.0), speaker: Some("mic"), text: "   " },
         ];
-        let md = build_markdown("Acme  call", "2026-12-10", "Dana", "13 min", Some("**Outcome**\nGood."), &lines);
+        let md = build_markdown("Acme  call", "2026-12-10", "Dana", "13 min", Some("**Outcome**\nGood."), &lines, true);
         assert!(md.starts_with("# Acme call\n\n- Date: 2026-12-10\n- Agent: Dana\n- Length: 13 min\n\n## Notes\n\n**Outcome**\nGood.\n\n## Transcript\n\n"));
         assert!(md.contains("[00:03] **Dana:** Hello there\n\n[00:09] **Them:** Hi\n\nImported line\n\n"));
         assert!(!md.contains("[00:12]"));
-        let empty = build_markdown("T", "2026-12-10", "", "", None, &[]);
+        let empty = build_markdown("T", "2026-12-10", "", "", None, &[], true);
         assert!(empty.contains("_No notes have been written for this call yet._"));
         assert!(empty.contains("_No transcript._"));
         assert!(!empty.contains("Agent:"));

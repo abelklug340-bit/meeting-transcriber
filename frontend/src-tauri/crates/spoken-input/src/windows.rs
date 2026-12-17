@@ -213,6 +213,19 @@ pub fn raise_audio_thread() -> bool {
     unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) != 0 }
 }
 
+pub fn insert_text(text: &str) -> Result<(), String> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::KEYEVENTF_UNICODE;
+    let mut events = Vec::with_capacity(text.len() * 2);
+    for unit in text.encode_utf16() {
+        for flags in [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP] {
+            events.push(INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT {
+                wVk: 0, wScan: if unit == 10 { 13 } else { unit }, dwFlags: flags, time: 0, dwExtraInfo: INJECT_MARK,
+            }}});
+        }
+    }
+    if send_inputs(&events) { Ok(()) } else { Err("Windows could not insert the text".into()) }
+}
+
 pub fn send_paste() -> Result<(), String> {
     let ctrl = VK_CONTROL as u16;
     let ok = send_inputs(&[

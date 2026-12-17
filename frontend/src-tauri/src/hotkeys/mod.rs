@@ -27,6 +27,8 @@ pub struct InputSettings {
     pub dictation_mode: String,
     /// Drop "um", stutters and "scratch that" sentences from dictated text.
     pub dictation_tidy: bool,
+    #[serde(default)]
+    pub dictation_edit_commands: bool,
     /// Also let the local notes model fix grammar and self-corrections. Slower.
     pub dictation_polish: bool,
     /// Add commas after openers and greetings, and question marks on questions.
@@ -78,6 +80,7 @@ impl Default for InputSettings {
             dictation_keys,
             dictation_mode: "hold".into(),
             dictation_tidy: true,
+            dictation_edit_commands: false,
             dictation_polish: false,
             dictation_punctuation: true,
             dictation_spoken_punctuation: false,
@@ -157,6 +160,12 @@ pub fn init(app: &AppHandle) {
     let loaded = load(app);
     if let Ok(mut current) = SETTINGS.write() {
         *current = loaded.clone();
+    }
+    // Retry a previous cleanup that Windows file locking may have delayed.
+    if !loaded.dictation_keep_audio {
+        if let Err(e) = dictation::debug_audio::dictation_audio_delete(app.clone()) {
+            log::warn!("Previous troubleshooting audio still needs cleanup: {e}");
+        }
     }
     refresh_vocabulary();
     overlay::create(app);

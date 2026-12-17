@@ -154,17 +154,12 @@ impl IncrementalAudioSaver {
         let mut list_content = String::new();
 
         for i in 0..self.checkpoint_count {
-            let checkpoint_path = self.checkpoints_dir
-                .join(format!("audio_chunk_{:03}.mp4", i));
-
-            // Verify checkpoint exists
-            if !checkpoint_path.exists() {
-                return Err(anyhow!("Checkpoint file missing: {}", checkpoint_path.display()));
+            let name = format!("audio_chunk_{i:03}.mp4");
+            if !self.checkpoints_dir.join(&name).is_file() {
+                return Err(anyhow!("Checkpoint file missing: {name}"));
             }
-
-            // Use absolute path for FFmpeg (required for safe mode)
-            let abs_path = checkpoint_path.canonicalize()?;
-            list_content.push_str(&format!("file '{}'\n", abs_path.display()));
+            // FFmpeg resolves these portable basenames against the list file.
+            list_content.push_str(&format!("file '{name}'\n"));
         }
 
         std::fs::write(&list_file, list_content)?;
@@ -178,14 +173,8 @@ impl IncrementalAudioSaver {
         
         let mut command = std::process::Command::new(ffmpeg_path);
         
-        command.args(&[
-            "-f", "concat",          // Use concat demuxer
-            "-safe", "0",            // Allow absolute paths
-            "-i", list_file.to_str().unwrap(),
-            "-c", "copy",            // Copy codec - no re-encoding!
-            "-y",                    // Overwrite output file
-            output.to_str().unwrap()
-        ]);
+        command.args(["-f", "concat", "-safe", "1", "-i"]).arg(&list_file)
+            .args(["-c", "copy", "-y"]).arg(output);
 
         // Hide console window on Windows to prevent CMD popup during finalization
         #[cfg(target_os = "windows")]
@@ -286,40 +275,28 @@ pub async fn recover_audio_from_checkpoints(
 
     info!("Found {} checkpoint files, estimated duration: {:.2}s", chunk_count, estimated_duration);
 
-    // Create FFmpeg concat file
-    let concat_file_path = checkpoints_dir.join("concat_list.txt");
-    let mut concat_content = String::new();
-
-    for entry in &checkpoint_files {
-        let path = entry.path().canonicalize()
-            .map_err(|e| format!("Failed to canonicalize path: {}", e))?;
-        concat_content.push_str(&format!("file '{}'\n", path.display()));
-    }
-
-    std::fs::write(&concat_file_path, concat_content)
-        .map_err(|e| format!("Failed to write concat file: {}", e))?;
-
-    // Run FFmpeg to merge chunks
+    // Preserve an existing recording, including one recovered on an earlier attempt.
     let output_path = folder_path.join("audio.mp4");
-    let output_path_str = output_path.to_str()
-        .ok_or("Invalid output path")?
-        .to_string();
-
+    let output_path_str = output_path.to_str().ok_or("Invalid output path")?.to_owned();
+    let mut concat = tempfile::Builder::new().suffix(".txt").tempfile_in(&checkpoints_dir).map_err(|e| e.to_string())?;
+    use std::io::Write;
+    for entry in &checkpoint_files {
+        let filename = entry.file_name();
+        let name = filename.to_str().ok_or("Invalid checkpoint filename")?;
+        if !name.starts_with("audio_chunk_") || !name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.')) {
+            return Err("Unrecognized checkpoint filename".into());
+        }
+        writeln!(concat, "file '{name}'").map_err(|e| e.to_string())?;
+    }
+    concat.flush().map_err(|e| e.to_string())?;
+    let temp = tempfile::Builder::new().suffix(".mp4").tempfile_in(&folder_path).map_err(|e| e.to_string())?.into_temp_path();
     let ffmpeg_path = find_ffmpeg_path()
         .ok_or_else(|| "FFmpeg not found. Please install FFmpeg to recover audio.".to_string())?;
     info!("FFmpeg selected for recovery");
 
     let mut command = std::process::Command::new(ffmpeg_path);
-
-    command.args(&[
-        "-f", "concat",
-        "-safe", "0",
-        "-i", concat_file_path.to_str().unwrap(),
-        "-c", "copy",
-        "-y", // Overwrite if exists
-        &output_path_str
-    ]);
-
+    command.args(["-f", "concat", "-safe", "1", "-i"]).arg(concat.path())
+        .args(["-c", "copy", "-y"]).arg(&temp);
     // Hide console window on Windows
     #[cfg(target_os = "windows")]
     {
@@ -332,8 +309,17 @@ pub async fn recover_audio_from_checkpoints(
 
     match ffmpeg_result {
         Ok(output) if output.status.success() => {
-            // Clean up concat file
-            let _ = std::fs::remove_file(concat_file_path);
+            // Some crashes leave a truncated audio.mp4. Keep those bytes as well
+            // as the complete reconstruction. Never delete checkpoints on a failed write.
+            if output_path.try_exists().map_err(|e| e.to_string())? {
+                let mut backup = tempfile::Builder::new().prefix("audio-before-recovery-").suffix(".mp4")
+                    .tempfile_in(&folder_path).map_err(|e| e.to_string())?;
+                std::io::copy(&mut std::fs::File::open(&output_path).map_err(|e| e.to_string())?, &mut backup)
+                    .map_err(|e| e.to_string())?;
+                backup.as_file().sync_all().map_err(|e| e.to_string())?;
+                backup.keep().map_err(|e| e.to_string())?;
+            }
+            temp.persist(&output_path).map_err(|e| e.to_string())?;
 
             info!("Successfully recovered audio from {} checkpoints", chunk_count);
 
@@ -412,17 +398,122 @@ pub async fn has_audio_checkpoints(meeting_folder: String) -> Result<bool, Strin
     Ok(has_mp4_files)
 }
 
+/// An unfinished capture can outlive the webview profile that indexed it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckpointMeeting {
+    folder_path: String,
+    title: String,
+    start_time: i64,
+    has_audio: bool,
+    transcript_count: usize,
+}
+
+#[tauri::command]
+pub async fn list_checkpoint_meetings(state: tauri::State<'_, crate::state::AppState>) -> Result<Vec<CheckpointMeeting>, String> {
+    if crate::is_recording().await { return Ok(Vec::new()); }
+    let root = super::recording_preferences::get_default_recordings_folder();
+    let saved: Vec<String> = sqlx::query_scalar("SELECT folder_path FROM meetings WHERE folder_path IS NOT NULL")
+        .fetch_all(state.db_manager.pool()).await.map_err(|e| e.to_string())?;
+    discover_checkpoints(&root, &saved).await
+}
+
+async fn discover_checkpoints(root: &std::path::Path, saved: &[String]) -> Result<Vec<CheckpointMeeting>, String> {
+    use super::recording_saver::MeetingMetadata;
+    let dirs = match std::fs::read_dir(root) {
+        Ok(dirs) => dirs,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut found = Vec::new();
+    for entry in dirs.flatten() {
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) { continue; }
+        let dir = entry.path();
+        let path = dir.to_string_lossy().into_owned();
+        if saved.contains(&path) { continue; }
+        let Some(meta) = std::fs::read(dir.join("metadata.json")).ok()
+            .and_then(|b| serde_json::from_slice::<MeetingMetadata>(&b).ok()) else { continue };
+        let Ok(at) = chrono::DateTime::parse_from_rfc3339(&meta.created_at) else { continue };
+        let has_audio = has_audio_checkpoints(path.clone()).await?;
+        if !has_audio && meta.status != "recording" { continue; }
+        let transcript_count = read_native_segments(&dir).map(|v| v.len()).unwrap_or(0);
+        if !has_audio && transcript_count == 0 { continue; }
+        found.push(CheckpointMeeting { folder_path: path, has_audio, transcript_count, title: meta.meeting_name.unwrap_or_else(|| "Recovered recording".into()), start_time: at.timestamp_millis() });
+    }
+    Ok(found)
+}
+
+#[tauri::command]
+pub fn checkpoint_transcripts(meeting_folder: String) -> Result<Vec<serde_json::Value>, String> {
+    let folder = std::fs::canonicalize(meeting_folder).map_err(|e| e.to_string())?;
+    let root = std::fs::canonicalize(super::recording_preferences::get_default_recordings_folder()).map_err(|e| e.to_string())?;
+    if folder.parent() != Some(root.as_path()) { return Err("Unknown recovery folder".into()); }
+    read_native_segments(&folder)
+}
+
+fn read_native_segments(folder: &std::path::Path) -> Result<Vec<serde_json::Value>, String> {
+    let path = folder.join("transcripts.json");
+    match std::fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Ok(meta) if meta.is_file() => (),
+        _ => return Err("Could not open the saved transcript".into()),
+    }
+    let data: serde_json::Value = serde_json::from_reader(std::fs::File::open(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    data["segments"].as_array().cloned().ok_or_else(|| "Unrecognized saved transcript format".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::tempdir;
     use super::super::recording_state::DeviceType;
 
+    #[test]
+    fn repeated_titles_get_independent_local_recording_directories() {
+        use super::super::audio_processing::create_meeting_folder;
+        let root = tempdir().unwrap();
+        let base = root.path().to_path_buf();
+        let first = create_meeting_folder(&base, "Follow-up", true).unwrap();
+        std::fs::write(first.join("transcripts.json"), b"first call").unwrap();
+        let second = create_meeting_folder(&base, "Follow-up", false).unwrap();
+        assert_ne!(first, second);
+        assert!(!second.join("transcripts.json").exists());
+        assert_eq!(std::fs::read(first.join("transcripts.json")).unwrap(), b"first call");
+        let long = "通話".repeat(80);
+        let original = create_meeting_folder(&base, &long, false).unwrap();
+        let repeated = create_meeting_folder(&base, &long, false).unwrap();
+        assert_ne!(original, repeated);
+    }
+
+    #[tokio::test]
+    async fn finds_transcript_only_crash_without_a_webview_index() {
+        let root = tempdir().unwrap();
+        let folder = root.path().join("session");
+        std::fs::create_dir(&folder).unwrap();
+        let mut metadata = serde_json::json!({
+            "version":"1.0", "meeting_name":"Test call", "created_at":"2026-12-01T12:00:00Z",
+            "devices":{}, "audio_file":"", "transcript_file":"transcripts.json",
+            "sample_rate":48000, "status":"recording"
+        });
+        let write = |data: &serde_json::Value| std::fs::write(folder.join("metadata.json"), data.to_string()).unwrap();
+        write(&metadata);
+        std::fs::write(folder.join("transcripts.json"), r#"{"segments":[{"text":"I do not consent"}]}"#).unwrap();
+        let results = discover_checkpoints(root.path(), &[]).await.unwrap();
+        assert_eq!(results.len(), 1);
+        assert!(!results[0].has_audio);
+        assert_eq!(results[0].transcript_count, 1);
+        assert_eq!(read_native_segments(&folder).unwrap()[0]["text"], "I do not consent");
+        assert!(discover_checkpoints(root.path(), &[folder.to_string_lossy().into_owned()]).await.unwrap().is_empty());
+        metadata["status"] = "completed".into();
+        write(&metadata);
+        assert!(discover_checkpoints(root.path(), &[]).await.unwrap().is_empty());
+    }
+
     #[tokio::test]
     async fn test_checkpoint_creation() {
         // Create temp meeting folder
         let temp_dir = tempdir().unwrap();
-        let meeting_folder = temp_dir.path().join("Test_Meeting");
+        let meeting_folder = temp_dir.path().join("O'Brien's recording");
         std::fs::create_dir_all(&meeting_folder).unwrap();
         std::fs::create_dir_all(meeting_folder.join(".checkpoints")).unwrap();
 

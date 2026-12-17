@@ -11,6 +11,7 @@ export interface TeamFolderSettings {
   agentName: string;
   /** Also copy dictation reports the person saves into the team folder. Off unless turned on. */
   shareReports: boolean;
+  includeTranscript: boolean;
 }
 
 export interface ExportResult {
@@ -25,6 +26,7 @@ export async function getTeamFolderSettings(): Promise<TeamFolderSettings> {
     teamFolder: ((await store.get<string>('teamFolder')) ?? '').trim(),
     agentName: ((await store.get<string>('agentName')) ?? '').trim(),
     shareReports: (await store.get<boolean>('shareReports')) === true,
+    includeTranscript: (await store.get<boolean>('includeTranscript')) === true,
   };
 }
 
@@ -43,24 +45,49 @@ export async function saveTeamFolderSettings(settings: TeamFolderSettings): Prom
   await store.set('teamFolder', settings.teamFolder.trim());
   await store.set('agentName', settings.agentName.trim());
   await store.set('shareReports', settings.shareReports === true);
+  await store.set('includeTranscript', settings.includeTranscript === true);
   await store.save();
+}
+
+export function previewTeamDirectory(teamFolder: string, agentName: string): Promise<string> {
+  return invoke<string>('preview_team_directory', { teamFolder, agentName });
 }
 
 export async function chooseTeamFolder(): Promise<string | null> {
   return (await invoke<string | null>('select_team_folder')) ?? null;
 }
 
-/**
- * Copy one call's notes and transcript into the team folder and update the
- * agent's call log. Returns null without doing anything when no team folder
- * has been chosen. Throws with a readable message if the folder can't be written.
- */
-export async function exportMeetingToTeamFolder(meetingId: string): Promise<ExportResult | null> {
+type Destination = Pick<TeamFolderSettings, 'teamFolder' | 'agentName' | 'includeTranscript'>;
+let recordingDestination: Destination | null = null;
+
+export async function startWithTeamChoice(start: () => Promise<void>): Promise<void> {
+  const choice = await getTeamFolderSettings().catch(() => null);
+  await start();
+  recordingDestination = choice?.teamFolder ? choice : null;
+}
+
+/** Capture the stopped call's choice before waiting for transcription or SQLite. */
+export function takeRecordingShare() {
+  const choice = recordingDestination;
+  recordingDestination = null;
+  return async (meetingId: string) => {
+    if (choice) await exportMeetingToTeamFolder(meetingId, 'finished', choice);
+  };
+}
+
+export async function exportMeetingToTeamFolder(
+  meetingId: string, mode: 'manual' | 'refresh' | 'finished' = 'manual', recorded?: Destination
+): Promise<ExportResult | null> {
   const settings = await getTeamFolderSettings();
   if (!settings.teamFolder) return null;
-  return invoke<ExportResult>('export_meeting', {
-    meetingId,
-    teamFolder: settings.teamFolder,
-    agentName: settings.agentName,
-  });
+  const store = await load('meeting-sharing.json', { autoSave: false, defaults: {} });
+  const choice = mode === 'manual' ? settings : recorded ?? await store.get<Destination>(meetingId);
+  if (!choice || choice.teamFolder !== settings.teamFolder || choice.agentName !== settings.agentName) return null;
+  const destination = { teamFolder: choice.teamFolder, agentName: choice.agentName,
+    includeTranscript: choice.includeTranscript === true && settings.includeTranscript };
+  if (mode !== 'refresh') {
+    await store.set(meetingId, destination);
+    await store.save();
+  }
+  return invoke<ExportResult>('export_meeting', { meetingId, ...destination });
 }

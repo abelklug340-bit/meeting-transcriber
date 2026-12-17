@@ -2,12 +2,18 @@
 
 SpOken does two things on your own computer: it turns what you say into text
 wherever your cursor is (hold a key, talk, let go), and it records calls and
-writes notes from them. It is free. Your audio stays on your computer.
+writes notes from them. Speech recognition runs locally. To share diagnostic audio,
+you must select it when saving a problem report.
 
-Published downloads:
+After a release is published, download the installer for your computer.
 
 - **Windows:** [SpOken-Windows-Setup.exe](https://github.com/abelklug340-bit/meeting-transcriber/releases/latest/download/SpOken-Windows-Setup.exe)
-- **Mac with Apple Silicon (M1 or later):** [SpOken-Mac-Apple-Silicon.dmg](https://github.com/abelklug340-bit/meeting-transcriber/releases/latest/download/SpOken-Mac-Apple-Silicon.dmg)
+- **Mac with Apple Silicon (M1 or later) and macOS 14.2 or newer:** [SpOken-Mac-Apple-Silicon.dmg](https://github.com/abelklug340-bit/meeting-transcriber/releases/latest/download/SpOken-Mac-Apple-Silicon.dmg)
+
+For a test build, sign in to GitHub and open the successful build your team is
+testing. Under **Artifacts**, download the ZIP for your operating system and
+extract it. Open the installer in the Windows `nsis` folder or the Mac disk image.
+The test builds are listed in [GitHub Actions](https://github.com/abelklug340-bit/meeting-transcriber/actions).
 
 Older Intel Macs are not supported.
 
@@ -25,16 +31,11 @@ a warning the first time. The steps below say what to click.
 
 1. Download the Mac file above, open it, and drag **SpOken** to
    **Applications**.
-2. Open **Terminal** (press Cmd + Space, type `Terminal`, press Return),
-   paste this line and press Return:
-
-   ```bash
-   xattr -cr /Applications/SpOken.app
-   ```
-
-3. Open SpOken from Applications.
-4. macOS asks for permissions. Allow each one. If SpOken does not react
-   afterwards, quit it and open it again.
+2. Open SpOken from Applications. If macOS blocks a test build you obtained
+   from the team's GitHub repository, use **System Settings → Privacy & Security
+   → Open Anyway** for that app. [Apple's instructions](https://support.apple.com/en-us/102445)
+3. macOS asks for permissions. Allow the permissions for the features you use.
+   If SpOken does not react afterwards, quit it and open it again.
    - **Microphone**: to hear you.
    - **Accessibility** and **Input Monitoring**: to see the dictation key and
      paste the text.
@@ -63,14 +64,14 @@ To change the key, the sound, or the quality (Fast or Accurate), open
 ## Recording a call
 
 Click **Start Recording** in SpOken when the call starts. SpOken first asks
-you to confirm that everyone on the call has been told. Many places require
+you to confirm that everyone on the call agrees. Choose **Copy notice** if you want to paste the wording into the call chat. Many places require
 everyone on a call to agree to being recorded; follow your company's rule.
 
 ## When a dictation comes out wrong
 
 1. Open **Settings**, **Dictation**, and scroll to **Recent dictations**.
 2. Click **Report** on the one that came out wrong.
-3. Correct the text to what you actually said, then click **Save report**.
+3. Correct the text to what you actually said. If audio was kept and you want to send it with this report, select **Include audio in this report**. Click **Save report**.
 
 The report is saved on your computer. If your team uses a team folder and
 you have switched on **Also copy dictation reports I save to the team
@@ -94,7 +95,8 @@ Nothing, unless you choose it:
 - The speech and notes models are downloaded once from Hugging Face.
 - If you set up an online provider for notes in Settings, the transcript of
   that call is sent to that provider.
-- If you choose a team folder, finished calls (and reports, if you switch
-  that on) are copied into it.
+- Calls started with a team folder selected can share their notes and a call-log row. A separate setting includes the full transcript. For an older call, open it and choose **Export**.
+- A saved problem report goes to the team only when report sharing is enabled. Its audio has a separate checkbox each time you save.
+- If two older exports have the same notes filename, open each intended call in the Library and export it again. The new files have distinct names. Keep any edits your team made in the older shared file.
 
 There is no usage tracking and no account.

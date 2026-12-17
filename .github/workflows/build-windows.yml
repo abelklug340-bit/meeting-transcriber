@@ -10,6 +10,16 @@ on:
       - test-windows
     tags:
       - 'v*'
+  pull_request:
+    paths:
+      - '.github/workflows/build-windows.yml'
+      - '.github/force-portable-ggml.cmake'
+      - '.github/check-installed-upgrade.py'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'frontend/src-tauri/**'
+      - 'llama-helper/**'
+      - 'scripts/build-shipping-ffmpeg.sh'
   workflow_dispatch:
     inputs:
       build-type:
@@ -42,6 +52,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  SPOKEN_REQUIRE_SOURCE_FFMPEG: "1"
   RUST_BACKTRACE: 1
   CARGO_TERM_COLOR: always
 
@@ -50,11 +61,11 @@ jobs:
     name: Build Windows (x64)
     runs-on: windows-latest
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
@@ -132,7 +143,7 @@ jobs:
 
       - name: Setup DigiCert KeyLocker
         if: ${{ github.event.inputs.sign-build == 'true' }}
-        uses: digicert/ssm-code-signing@v1.1.1
+        uses: digicert/ssm-code-signing@fb61e357690ad6aaa11c372000c37fb74d35c000 # v1.1.1
 
       - name: Sync Certificate to Windows Certificate Store
         if: ${{ github.event.inputs.sign-build == 'true' }}
@@ -488,13 +499,13 @@ jobs:
           Write-Host ""
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 9.15.9
           run_install: false
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '20'
 
@@ -504,7 +515,7 @@ jobs:
           echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
 
       - name: Setup pnpm cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ env.STORE_PATH }}
           key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
@@ -513,8 +524,9 @@ jobs:
 
       - name: Install Rust 1.99.1
         # Pinned: Rust 1.100's cargo moved build-script OUT_DIR one level deeper; tauri-build 2.6.1 and ort-sys 2.0.0-rc.10 assume the old depth. Unpin after upgrading to tauri-build >= 2.7 and ort >= 2.0.0-rc.14.
-        uses: dtolnay/rust-toolchain@1.99.1
+        uses: dtolnay/rust-toolchain@d7828c2ed39c218db364800868e9ed9d0a58324c # 1.99.1
         with:
+          toolchain: 1.99.1
           targets: x86_64-pc-windows-msvc
 
       - name: Configure portable Windows native build
@@ -530,6 +542,7 @@ jobs:
           $buildDirectory = "target/x86_64-pc-windows-msvc/$env:PORTABLE_BUILD_PROFILE"
           $configPath = (Join-Path $env:RUNNER_TEMP "tauri.windows-portable.conf.json").Replace('\', '/')
           @{
+            bundle = @{ resources = @{ templates = "templates"; "third-party" = "third-party"; "binaries/onnxruntime" = "."; "binaries/vc-runtime" = "." } }
             build = @{
               beforeBundleCommand = @{
                 script = "node .github/verify-portable-ggml.cjs $buildDirectory"
@@ -540,137 +553,26 @@ jobs:
           "args=--config `"$configPath`"" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Rust cache
-        uses: swatinem/rust-cache@v2
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: ". -> target"
           prefix-key: windows-portable-v1
-          key: windows-x64-vulkan-v2
+          key: windows-x64-cpu-v3
 
-      - name: Install Vulkan SDK
-        uses: humbletim/install-vulkan-sdk@v1.2
-        with:
-          version: 1.4.309.0
-          cache: true
-
-      - name: Verify and Configure Vulkan SDK
+      - name: Bundle the Visual C++ runtime for the app and notes helper
         shell: pwsh
         run: |
-          Write-Host "=== Vulkan SDK Configuration ==="
-          Write-Host ""
-
-          # Get VULKAN_SDK from environment
-          $vulkanSdk = $env:VULKAN_SDK
-          Write-Host "VULKAN_SDK: $vulkanSdk"
-
-          if (-not $vulkanSdk -or -not (Test-Path $vulkanSdk)) {
-            Write-Error "VULKAN_SDK not set or path does not exist"
-            exit 1
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $version = (Get-Content "$vs\VC\Auxiliary\Build\Microsoft.VCRedistVersion.default.txt").Trim()
+          $redist = Join-Path "$vs\VC\Redist\MSVC" "$version\x64"
+          $destination = "frontend/src-tauri/binaries/vc-runtime"
+          New-Item -ItemType Directory -Force $destination | Out-Null
+          foreach ($component in @('CRT','OpenMP')) {
+            $runtime = Get-ChildItem $redist -Directory -Filter "Microsoft.VC*.$component" | Select-Object -First 1
+            if (!$runtime) { throw "Missing redistributable $component in $redist" }
+            Copy-Item "$($runtime.FullName)\*.dll" $destination -ErrorAction Stop
           }
-
-          # Verify critical directories exist
-          $binDir = Join-Path $vulkanSdk "Bin"
-          $libDir = Join-Path $vulkanSdk "Lib"
-          $includeDir = Join-Path $vulkanSdk "Include"
-
-          Write-Host ""
-          Write-Host "Directory structure:"
-          Write-Host "  Bin: $(if (Test-Path $binDir) { 'EXISTS' } else { 'MISSING' })"
-          Write-Host "  Lib: $(if (Test-Path $libDir) { 'EXISTS' } else { 'MISSING' })"
-          Write-Host "  Include: $(if (Test-Path $includeDir) { 'EXISTS' } else { 'MISSING' })"
-
-          # Check for glslc and glslangValidator
-          $glslc = Join-Path $binDir "glslc.exe"
-          $glslangValidator = Join-Path $binDir "glslangValidator.exe"
-
-          Write-Host ""
-          Write-Host "Shader compilers:"
-          Write-Host "  glslc: $(if (Test-Path $glslc) { 'FOUND' } else { 'MISSING' })"
-          Write-Host "  glslangValidator: $(if (Test-Path $glslangValidator) { 'FOUND' } else { 'MISSING' })"
-
-          # Check for vulkan-1.lib (required for linking)
-          $vulkanLib = Join-Path $libDir "vulkan-1.lib"
-          Write-Host ""
-          Write-Host "Libraries:"
-          Write-Host "  vulkan-1.lib: $(if (Test-Path $vulkanLib) { 'FOUND' } else { 'MISSING' })"
-
-          # Ensure Bin is in PATH for shader compilers
-          $currentPath = $env:PATH
-          if (-not $currentPath.Contains($binDir)) {
-            Write-Host ""
-            Write-Host "Adding Vulkan SDK Bin to PATH..."
-            "PATH=$binDir;$currentPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          }
-
-          # Set additional environment variables for CMake
-          Write-Host ""
-          Write-Host "Setting CMake-related environment variables..."
-          "Vulkan_LIBRARY=$libDir\vulkan-1.lib" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "Vulkan_INCLUDE_DIR=$includeDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "VK_SDK_PATH=$vulkanSdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-          # List SDK contents for debugging
-          Write-Host ""
-          Write-Host "Vulkan SDK Bin contents:"
-          Get-ChildItem $binDir -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "*.exe" } | Select-Object -First 10 | ForEach-Object { Write-Host "  $($_.Name)" }
-
-          Write-Host ""
-          Write-Host "Vulkan SDK Lib contents:"
-          Get-ChildItem $libDir -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "*.lib" } | Select-Object -First 10 | ForEach-Object { Write-Host "  $($_.Name)" }
-
-          Write-Host ""
-          Write-Host "=== Vulkan SDK Configuration Complete ==="
-
-      - name: Copy Vulkan runtime for bundling
-        shell: pwsh
-        run: |
-          # Create runtime directory
-          $runtimeDir = "frontend/src-tauri/vulkan-runtime"
-          if (!(Test-Path $runtimeDir)) {
-            New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null
-          }
-
-          # Find Vulkan SDK - check multiple possible locations
-          $vulkanSdk = $env:VULKAN_SDK
-          Write-Host "VULKAN_SDK env: $vulkanSdk"
-
-          # Common installation paths
-          $possiblePaths = @(
-            "$vulkanSdk\Bin\vulkan-1.dll",
-            "$vulkanSdk\runtime\x64\vulkan-1.dll",
-            "C:\VulkanSDK\1.4.309.0\Bin\vulkan-1.dll",
-            "C:\VulkanSDK\1.4.309.0\runtime\x64\vulkan-1.dll",
-            "$env:ProgramFiles\VulkanSDK\Bin\vulkan-1.dll",
-            "$env:SystemRoot\System32\vulkan-1.dll"
-          )
-
-          $vulkanDll = $null
-          foreach ($path in $possiblePaths) {
-            Write-Host "Checking: $path"
-            if (Test-Path $path) {
-              $vulkanDll = $path
-              Write-Host "Found vulkan-1.dll at: $path"
-              break
-            }
-          }
-
-          if ($vulkanDll) {
-            Copy-Item $vulkanDll -Destination $runtimeDir
-            Write-Host "Copied vulkan-1.dll to $runtimeDir"
-          } else {
-            Write-Host "Searching for vulkan-1.dll on system..."
-            $found = Get-ChildItem -Path "C:\" -Filter "vulkan-1.dll" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($found) {
-              Write-Host "Found at: $($found.FullName)"
-              Copy-Item $found.FullName -Destination $runtimeDir
-            } else {
-              Write-Warning "vulkan-1.dll not found - Vulkan apps may not work without it"
-              Write-Host "System will use the user's installed Vulkan runtime"
-            }
-          }
-
-          # Verify
-          Write-Host "Contents of vulkan-runtime directory:"
-          Get-ChildItem $runtimeDir -ErrorAction SilentlyContinue
 
       - name: Install frontend dependencies
         run: |
@@ -682,7 +584,7 @@ jobs:
         run: |
           # Build llama-helper without GPU features (CPU-only)
           # Note: Vulkan build has CMake race condition issues with llama-cpp-sys-2
-          # The Tauri app itself uses whisper-rs with Vulkan for transcription
+          # The standard installer uses a CPU build for speech transcription as well.
           # llama-helper is for LLM inference and works fine on CPU
           Write-Host "Building llama-helper sidecar (CPU-only)..."
 
@@ -702,20 +604,23 @@ jobs:
           Write-Host "Copied llama-helper to frontend/src-tauri/binaries/"
           Get-ChildItem "frontend/src-tauri/binaries/"
 
-      - name: Cache FFmpeg binary
-        uses: actions/cache@v4
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
         with:
-          path: frontend/src-tauri/binaries/ffmpeg-*.exe
-          key: ${{ runner.os }}-ffmpeg-${{ hashFiles('frontend/src-tauri/build.rs', 'frontend/src-tauri/build/ffmpeg.rs') }}
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc make diffutils tar xz curl
+      - name: Build FFmpeg from pinned source
+        shell: msys2 {0}
+        run: bash scripts/build-shipping-ffmpeg.sh x86_64-pc-windows-msvc
+
       - name: Cache Windows ONNX Runtime
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: frontend/src-tauri/binaries/onnxruntime
           key: ${{ runner.os }}-onnxruntime-x86_64-pc-windows-msvc-${{ hashFiles('frontend/src-tauri/build/onnxruntime.rs') }}
 
 
       - name: Build Tauri app
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # License validation RSA public key (embedded at build time)
@@ -726,7 +631,13 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         with:
           projectPath: frontend
-          args: --target x86_64-pc-windows-msvc --features vulkan ${{ steps.build-profile.outputs.args }} ${{ steps.windows-portability.outputs.args }}
+          args: --target x86_64-pc-windows-msvc ${{ steps.build-profile.outputs.args }} ${{ steps.windows-portability.outputs.args }}
+
+      - name: Test system credential migration on the runner
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:GITHUB_WORKSPACE\frontend\src-tauri\binaries\onnxruntime;$env:GITHUB_WORKSPACE\frontend\src-tauri\binaries\vc-runtime;$env:PATH"
+          cargo test --locked --release --features tauri/custom-protocol --target x86_64-pc-windows-msvc -p meetily --lib migrates_replaces_and_deletes_a_legacy_key -- --ignored
 
       - name: Verify build artifacts
         shell: bash
@@ -734,9 +645,42 @@ jobs:
           echo "## Build Artifacts"
           find target/x86_64-pc-windows-msvc/${{ steps.build-profile.outputs.profile }}/bundle -type f \( -name "*.msi" -o -name "*.exe" \) -exec ls -lh {} \;
 
+      - name: Check the packaged CPU runtime and media tools
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem "target/x86_64-pc-windows-msvc/${{ steps.build-profile.outputs.profile }}/bundle/msi/*.msi" | Select-Object -First 1
+          if (!$msi) { throw "The Windows build produced no MSI" }
+          $root = Join-Path $env:RUNNER_TEMP "spoken-msi-check"
+          $extract = Start-Process msiexec.exe -ArgumentList "/a `"$($msi.FullName)`" /qn TARGETDIR=`"$root`"" -Wait -PassThru
+          if ($extract.ExitCode -ne 0) { throw "Could not extract the MSI ($($extract.ExitCode))" }
+          $ffmpeg = Get-ChildItem $root -Recurse -File -Filter 'ffmpeg.exe' | Select-Object -First 1
+          if (!$ffmpeg) { throw "Packaged FFmpeg is missing" }
+          $dir = $ffmpeg.Directory.FullName
+          foreach ($dll in @('onnxruntime.dll','vcruntime140.dll','vcomp140.dll')) {
+            if (!(Test-Path (Join-Path $dir $dll))) { throw "The installer is missing $dll next to its executables" }
+          }
+          if (!(Get-ChildItem $root -Recurse -File -Filter 'ffmpeg-8.0.4.tar.xz')) { throw "FFmpeg source is missing" }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $toolsVersion = (Get-Content "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt").Trim()
+          $dumpbin = "$vs\VC\Tools\MSVC\$toolsVersion\bin\Hostx64\x64\dumpbin.exe"
+          foreach ($exe in Get-ChildItem $dir -File -Filter '*.exe') {
+            $imports = & $dumpbin /nologo /dependents $exe.FullName
+            if ($LASTEXITCODE -ne 0 -or $imports -match '^\s*vulkan-1\.dll\s*$') { throw "Unexpected imports for $($exe.Name)" }
+          }
+          & $ffmpeg.FullName -v error -version
+          if ($LASTEXITCODE -ne 0) { throw "Packaged FFmpeg did not start" }
+          $reply = @('{"type":"ping"}','{"type":"shutdown"}') | & (Join-Path $dir 'llama-helper.exe')
+          if ($LASTEXITCODE -ne 0 -or !($reply -match '"pong"')) { throw "Packaged notes helper did not answer" }
+          Get-FileHash $ffmpeg.FullName -Algorithm SHA256
+          $main = @(Get-ChildItem $dir -File -Filter '*.exe' | Where-Object { $_.BaseName -in @('meetily','SpOken') })
+          if ($main.Count -ne 1) { throw "Could not identify the packaged SpOken executable" }
+          python .github/check-installed-upgrade.py $main[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw "Packaged Windows upgrade failed" }
+
       - name: Upload artifacts
         if: ${{ github.event.inputs.upload-artifacts != 'false' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: spoken-windows-x64-${{ steps.build-profile.outputs.profile }}-${{ steps.get-version.outputs.version }}
           path: |

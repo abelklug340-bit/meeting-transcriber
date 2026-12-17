@@ -180,7 +180,7 @@ function VocabularyEditor({
 /** What each writing style does, with the same sentence as an example. */
 const STYLE_HELP: Record<string, string> = {
   standard: "Written as recognised: \"Yeah, I'm gonna send it today.\"",
-  professional: "Spoken shortenings written out, full punctuation: \"Yes, I'm going to send it today.\"",
+  professional: "Capitalize sentences and add closing punctuation. Your spoken words are kept.",
   casual: "Like a chat message, no full stop at the end: \"Yeah, I'm gonna send it today\"",
   "very-casual": "Lower case and no full stop at the end: \"yeah, I'm gonna send it today\"",
 }
@@ -400,7 +400,7 @@ export function ShortcutSettings({ section }: { section: "dictation" | "calls" }
           title="Live meeting window"
           description="A small window that stays on top during a call. It shows the words as they are transcribed and answers questions about the call so far."
           action={
-            <button className={buttonClass} onClick={() => showLiveWindow().catch(() => undefined)}>
+            <button className={buttonClass} onClick={() => showLiveWindow().catch(e => toast.error(String(e)))}>
               Show it
             </button>
           }
@@ -413,7 +413,7 @@ export function ShortcutSettings({ section }: { section: "dictation" | "calls" }
             />
           </SettingRow>
           <MoreOptions>
-            <SettingRow label="Keep it out of screen shares and screenshots">
+            <SettingRow label={state.platform === "macos" ? "Hide the live window while presenting" : "Request screen capture protection"} help={state.platform === "macos" ? "The window stays hidden until you turn this off. macOS screen sharing can capture visible windows." : "For a presentation that must stay private, close the live window before sharing."}>
               <Switch
                 checked={settings.livePrivate}
                 disabled={busy}
@@ -501,6 +501,12 @@ export function ShortcutSettings({ section }: { section: "dictation" | "calls" }
             onCheckedChange={(checked) => save({ ...settings, dictationTidy: checked })}
           />
         </SettingRow>
+        {settings.dictationTidy && (
+          <SettingRow label="Interpret spoken corrections" help='Can delete earlier words when you say “scratch that” or restart a phrase. Leave off to keep ambiguous wording.'>
+            <Switch checked={settings.dictationEditCommands === true} disabled={busy}
+              onCheckedChange={checked => save({ ...settings, dictationEditCommands: checked })} />
+          </SettingRow>
+        )}
         <SettingRow
           label="Fuller punctuation"
           help={'Adds capitals and full stops, commas after openers like "Yes" and after a greeting, question marks on questions, and writes "at 4 30" as 4:30.'}
@@ -635,12 +641,20 @@ export function ShortcutSettings({ section }: { section: "dictation" | "calls" }
                   Show the files
                 </button>
               )}
+              {!settings.dictationKeepAudio && (
+                <button type="button" className={quietButton} onClick={() => invoke("dictation_audio_delete")
+                  .then(() => toast.success("Previous troubleshooting audio cleared"))
+                  .catch(error => toast.error("Could not clear previous audio", { description: String(error) }))}>
+                  Clear previous audio
+                </button>
+              )}
               <Switch
                 checked={settings.dictationKeepAudio}
                 disabled={busy}
-                onCheckedChange={(checked) => {
-                  if (!checked) invoke("dictation_audio_delete").catch(() => undefined)
-                  save({ ...settings, dictationKeepAudio: checked })
+                onCheckedChange={async (checked) => {
+                  if (await save({ ...settings, dictationKeepAudio: checked }) && !checked) {
+                    await invoke("dictation_audio_delete").catch(error => toast.error("Audio capture is off. Some previous files could not be deleted.", { description: String(error) }))
+                  }
                 }}
               />
             </div>

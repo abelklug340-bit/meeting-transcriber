@@ -5,3 +5,5 @@
 
 Cargo.lock
 Cargo.toml.orig
+/third-party/ffmpeg-build/
+/binaries/vc-runtime/

@@ -127,7 +127,8 @@
             "icons/app_icon.ico"
         ],
         "resources": [
-            "templates/*.json"
+            "templates/*.json",
+            "third-party/**/*"
         ],
         "externalBin": [
             "binaries/llama-helper",
@@ -145,7 +146,8 @@
         "macOS": {
             "entitlements": "entitlements.plist",
             "signingIdentity": "-",
-            "hardenedRuntime": true
+            "hardenedRuntime": true,
+            "minimumSystemVersion": "14.2"
         }
     },
     "plugins": {

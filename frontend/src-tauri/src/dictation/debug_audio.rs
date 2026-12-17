@@ -17,6 +17,7 @@ const FOLDER: &str = "last-dictation";
 const KEEP: usize = 5;
 const MAX_BYTES: u64 = 300 * 1024 * 1024;
 
+pub(super) static FILES: Mutex<()> = Mutex::new(());
 static ON: AtomicBool = AtomicBool::new(false);
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 
@@ -87,9 +88,8 @@ pub struct Kept<'a> {
 
 /// Write this dictation's files into its own folder and drop the oldest.
 pub fn save(app: &AppHandle, id: u64, kept: Kept) {
-    if !is_on() {
-        return;
-    }
+    let Ok(_io) = FILES.lock() else { return };
+    if !is_on() || !crate::hotkeys::settings().dictation_keep_audio { return; }
     let Some(session) = SESSION.lock().ok().and_then(|mut s| s.take()) else { return };
     let Some(root) = folder(app) else { return };
     let dir = root.join(id.to_string());
@@ -138,18 +138,22 @@ pub fn dictation_audio_show(app: AppHandle) -> Result<(), String> {
 /// The dictations whose audio is still kept, newest first.
 #[tauri::command]
 pub fn dictation_audio_kept(app: AppHandle) -> Vec<u64> {
+    if !crate::hotkeys::settings().dictation_keep_audio { return Vec::new(); }
     folder(&app).map(|root| report::numbered(&root)).unwrap_or_default()
 }
 
 /// Delete the kept audio, for when the switch is turned off.
 #[tauri::command]
 pub fn dictation_audio_delete(app: AppHandle) -> Result<(), String> {
+    let _io = FILES.lock().map_err(|_| "Could not access the audio folder")?;
     ON.store(false, Ordering::SeqCst);
     if let Ok(mut session) = SESSION.lock() {
         *session = None;
     }
-    match folder(&app) {
-        Some(dir) if dir.exists() => std::fs::remove_dir_all(dir).map_err(|e| e.to_string()),
-        _ => Ok(()),
+    let dir = folder(&app).ok_or("Could not locate the troubleshooting audio folder")?;
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
     }
 }

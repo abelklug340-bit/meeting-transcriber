@@ -9,12 +9,12 @@ const line = (speaker: 'mic' | 'system', start: number, end: number, text: strin
 });
 
 describe('echo filter', () => {
-  test('drops a microphone line that repeats the call audio, even when misheard', () => {
+  test('preserves a similar microphone line containing different words', () => {
     const lines = [
       line('system', 40, 43, 'We ship the first batch on the ninth of March.'),
       line('mic', 40, 43, 'We ship the first bash on the night of March'),
     ];
-    expect(removeEchoes(lines)).toEqual([lines[0]]);
+    expect(removeEchoes(lines)).toBe(lines);
   });
 
   test('keeps what you said when the words are different', () => {
@@ -34,12 +34,17 @@ describe('echo filter', () => {
     expect(findEchoes(lines)).toEqual([lines[2]]);
   });
 
-  test('an echo with a few of your own words mixed in is still an echo', () => {
+  test('keeps a microphone line that adds the speaker’s own response', () => {
     const lines = [
       line('system', 20, 26, 'So the group plan covers eleven people at the same monthly rate.'),
       line('mic', 20, 26, 'So the group plan covers eleven people at the same monthly rate. Okay, yeah.'),
     ];
-    expect(findEchoes(lines)).toEqual([lines[1]]);
+    expect(findEchoes(lines)).toEqual([]);
+  });
+
+  test('retains a refusal next to an affirmative from the other speaker', () => {
+    const lines = [line('system', 4, 5, 'I do consent.'), line('mic', 5.4, 6.4, 'I do not consent.')];
+    expect(removeEchoes(lines)).toBe(lines);
   });
 
   test('your short reply survives while they are talking', () => {

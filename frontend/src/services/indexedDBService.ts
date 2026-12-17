@@ -12,6 +12,8 @@ export interface MeetingMetadata {
   lastUpdated: number;        // Unix timestamp (ms)
   transcriptCount: number;    // Number of transcript segments
   savedToSQLite: boolean;     // Flag: saved to backend DB
+  hasAudio?: boolean;
+  nativeOnly?: boolean;        // Recovered from native checkpoints after a webview profile change
   folderPath?: string;        // Path to recording folder
 }
 

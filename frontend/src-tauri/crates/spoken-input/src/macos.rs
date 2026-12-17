@@ -33,6 +33,7 @@ extern "C" {
     fn CGEventSetIntegerValueField(event: CGEventRef, field: u32, value: i64);
     fn CGEventGetFlags(event: CGEventRef) -> u64;
     fn CGEventSetFlags(event: CGEventRef, flags: u64);
+    fn CGEventKeyboardSetUnicodeString(event: CGEventRef, length: usize, text: *const u16);
     fn CGEventCreateKeyboardEvent(source: CFTypeRef, keycode: u16, key_down: bool) -> CGEventRef;
     fn CGEventPost(tap: u32, event: CGEventRef);
     fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
@@ -234,6 +235,32 @@ pub fn raise_audio_thread() -> bool {
 
 pub fn input_permission_granted() -> bool {
     unsafe { AXIsProcessTrusted() != 0 }
+}
+
+pub fn insert_text(text: &str) -> Result<(), String> {
+    if !input_permission_granted() { return Err("SpOken needs Accessibility permission to insert text".into()); }
+    let mut chars = text.chars().peekable();
+    while chars.peek().is_some() {
+        // Quartz accepts short Unicode strings per keyboard event. Never split a surrogate pair.
+        let mut packet = Vec::with_capacity(20);
+        while let Some(&ch) = chars.peek() {
+            if packet.len() + ch.len_utf16() > 20 { break; }
+            packet.extend_from_slice(ch.encode_utf16(&mut [0; 2]));
+            chars.next();
+        }
+        unsafe {
+            for down in [true, false] {
+                let event = CGEventCreateKeyboardEvent(std::ptr::null(), 0, down);
+                if event.is_null() { return Err("macOS could not create a text event".into()); }
+                CGEventSetFlags(event, 0);
+                CGEventKeyboardSetUnicodeString(event, packet.len(), packet.as_ptr());
+                CGEventSetIntegerValueField(event, FIELD_SOURCE_USER_DATA, INJECT_MARK as i64);
+                CGEventPost(0, event);
+                CFRelease(event as CFTypeRef);
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn send_paste() -> Result<(), String> {

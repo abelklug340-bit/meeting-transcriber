@@ -6,7 +6,7 @@ everything is, what has been tested and how, and what has never run on a real
 computer. At the end are the checklist, the commands, and the format for
 reporting findings.
 
-Written 14 Dec 2026, against commit `f1b8006` plus this file.
+Written 14 Dec 2026 against commit `f1b8006`. The test counts, command examples and known problems below describe that historical revision. On the audit-fix branch, use `pnpm test` from `frontend/` with Bun installed.
 
 ## 1. What SpOken is
 
@@ -383,7 +383,7 @@ python3 -m pip install -e ./companion pytest && (cd companion && python3 -m pyte
 ```
 
 ```bash
-cd frontend && pnpm install && pnpm exec tsc --noEmit && bun test tests
+cd frontend && pnpm install && pnpm exec tsc --noEmit && pnpm test
 ```
 
 Compiling the whole app (`cargo check -p meetily`) needs ONNX Runtime. On

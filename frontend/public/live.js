@@ -8,7 +8,7 @@
   };
 
   var lines = $('lines'), empty = $('empty'), jump = $('jump');
-  var MAX_LINES = 200;
+  var MAX_LINES = 200, session = -1;
   var recording = false, startedAt = 0, stickToBottom = true, asking = false, lastAnswer = '';
 
   function clock(seconds) {
@@ -76,6 +76,7 @@
   function ask(question) {
     question = (question || '').trim();
     if (!question || asking) return;
+    var requested = session;
     asking = true;
     setAskEnabled(false);
     $('answer').hidden = false;
@@ -85,16 +86,18 @@
     $('answer-note').textContent = '';
     $('answer-copy').hidden = true;
     if (stickToBottom) lines.scrollTop = lines.scrollHeight;
-    invoke('live_ask', { question: question }).then(function (answer) {
+    invoke('live_ask', { question: question, session: requested }).then(function (answer) {
+      if (requested !== session) return;
       lastAnswer = answer.text;
       $('answer-text').textContent = answer.text;
       $('answer-copy').hidden = false;
       $('answer-note').textContent = (answer.recent_only ? 'Based on the most recent part of the call. ' : '') +
         'Written by ' + answer.model + ' from the transcript; check anything important.';
     }, function (error) {
+      if (requested !== session) return;
       $('answer-text').className = 'answer-text error';
       $('answer-text').textContent = String(error);
-    }).then(function () { asking = false; setAskEnabled(true); });
+    }).then(function () { if (requested === session) { asking = false; setAskEnabled(true); } });
   }
 
   function setAskEnabled(on) {
@@ -131,6 +134,14 @@
 
   window.spokenLive = {
     state: function (state) {
+      if (state.session < session) return;
+      if (state.session !== session) {
+        session = state.session;
+        asking = false; lastAnswer = ''; setAskEnabled(true);
+        $('question').value = '';
+        $('answer').hidden = true; $('answer-copy').hidden = true;
+        ['answer-q', 'answer-text', 'answer-note'].forEach(function (id) { $(id).textContent = ''; });
+      }
       var old = lines.getElementsByClassName('line');
       while (old.length) lines.removeChild(old[0]);
       empty.hidden = false;
@@ -139,14 +150,15 @@
       setRecording(!!state.recording, state.elapsed);
       showMini(!!state.mini);
     },
-    line: addLine,
-    drop: function (ids) {
-      (ids || []).forEach(function (id) {
+    line: function (event) { if (event.session === session) addLine(event.line); },
+    drop: function (event) {
+      if (event.session !== session) return;
+      (event.ids || []).forEach(function (id) {
         var row = document.getElementById('l' + id);
         if (row) lines.removeChild(row);
       });
     },
-    stopped: function () { setRecording(false); },
+    stopped: function (id) { if (id === session) setRecording(false); },
     theme: function (dark) { document.documentElement.classList.toggle('dark', !!dark); },
   };
 

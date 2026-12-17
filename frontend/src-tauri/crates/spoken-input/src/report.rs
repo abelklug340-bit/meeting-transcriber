@@ -60,29 +60,41 @@ pub struct Saved {
 /// that folder exists. With `share`, the finished report folder is then
 /// copied there too; if that fails the report on this computer still stands.
 pub fn save(dir: &Path, report: &Report, audio: Option<&Path>, share: Option<&Path>) -> io::Result<Saved> {
-    std::fs::create_dir_all(dir)?;
-    let mut has_audio = false;
-    if let Some(audio) = audio.filter(|folder| folder.is_dir()) {
-        for name in AUDIO_FILES {
-            let copied = std::fs::copy(audio.join(name), dir.join(name)).is_ok();
-            has_audio |= copied && name.ends_with(".wav");
-        }
-    }
-    std::fs::write(dir.join("report.txt"), render(report, has_audio))?;
-    let shared = share.map(|to| copy_files(dir, to).map(|_| to.to_path_buf()).map_err(|e| e.to_string()));
+    // Never enumerate a previous report as an attachment source. The caller
+    // supplies the current rolling capture only when the user asks for audio.
+    let has_audio = write_report(dir, report, audio)?;
+    let shared = share.map(|to| {
+        write_report(to, report, if has_audio { Some(dir) } else { None })
+            .map(|_| to.to_path_buf()).map_err(|e| e.to_string())
+    });
     Ok(Saved { has_audio, shared })
 }
 
-/// Copy the files directly inside `from` into `to`, creating it.
-fn copy_files(from: &Path, to: &Path) -> io::Result<()> {
-    std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        if entry.file_type()?.is_file() {
-            std::fs::copy(entry.path(), to.join(entry.file_name()))?;
+fn write_report(dir: &Path, report: &Report, source: Option<&Path>) -> io::Result<bool> {
+    std::fs::create_dir_all(dir)?;
+    let mut has_audio = false;
+    for name in AUDIO_FILES {
+        let target = dir.join(name);
+        // Remove our previous attachment, including a dangling symlink, before
+        // writing the current selection. A failure must reach the user.
+        match std::fs::remove_file(&target) {
+            Ok(()) => (),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e),
+        }
+        if let Some(path) = source.map(|folder| folder.join(name)) {
+            match std::fs::symlink_metadata(&path) {
+                Ok(meta) if meta.is_file() => {
+                    std::fs::copy(path, target)?;
+                    has_audio |= name.ends_with(".wav");
+                }
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => (),
+            }
         }
     }
-    Ok(())
+    std::fs::write(dir.join("report.txt"), render(report, has_audio))?;
+    Ok(has_audio)
 }
 
 /// The folders inside `dir` whose names are numbers, largest (newest) first.
@@ -246,6 +258,21 @@ mod tests {
             assert!(dir.join(name).is_file(), "{name}");
         }
         assert!(std::fs::read_to_string(dir.join("report.txt")).unwrap().contains("audio included: yes"));
+    }
+
+    #[test]
+    fn resharing_text_only_removes_prior_audio_and_never_copies_unrelated_files() {
+        let scratch = Scratch::new("reshare");
+        let local = scratch.0.join("report");
+        let team = scratch.0.join("shared");
+        save(&local, &sample(&[]), Some(&kept_audio(&scratch.0)), Some(&team)).unwrap();
+        std::fs::write(local.join("private.wav"), b"private").unwrap();
+        let saved = save(&local, &sample(&[]), None, Some(&team)).unwrap();
+        assert!(saved.shared.unwrap().is_ok() && !saved.has_audio);
+        assert!(!team.join("private.wav").exists());
+        for dir in [&team, &local] {
+            for name in AUDIO_FILES { assert!(!dir.join(name).exists()); }
+        }
     }
 
     #[test]

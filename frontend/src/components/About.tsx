@@ -66,6 +66,7 @@ export function About() {
             <div className="pt-3 border-t border-black/5 text-center">
                 <p className="text-xs text-gray-400">
                     Built on Meetily, open source under the MIT licence.
+                    {' '}<button className="underline" onClick={() => invoke('open_third_party_notices').catch(console.error)}>Third-party notices and source</button>
                 </p>
             </div>
         </div>

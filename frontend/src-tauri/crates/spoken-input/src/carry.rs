@@ -114,6 +114,14 @@ fn merge(
     };
     names.sort();
     for name in names {
+        // SQLite's journal belongs to its original database. Native startup
+        // snapshots live databases through SQLite before reaching this merge.
+        if rel.as_os_str().is_empty() && name.to_str().is_some_and(|n|
+            ["meeting_minutes.sqlite", "meeting_minutes.db"].iter().any(|base|
+                ["-wal", "-shm", "-journal"].iter().any(|suffix| n == format!("{base}{suffix}")))) {
+            report.kept.push((rel.join(&name), "journal retained with its database".into()));
+            continue;
+        }
         move_entry(&old.join(&name), &new.join(&name), &rel.join(&name), rename, report);
     }
     // Succeeds only when nothing is left in it.

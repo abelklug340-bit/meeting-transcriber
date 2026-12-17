@@ -22,7 +22,6 @@ import { FirstRunTryIt } from '@/components/FirstRunTryIt'
 import { loadBetaFeatures } from '@/types/betaFeatures'
 import { DownloadProgressToastProvider } from '@/components/shared/DownloadProgressToast'
 import { UpdateCheckProvider } from '@/components/UpdateCheckProvider'
-import { RecordingConsentDialog } from '@/components/RecordingConsentDialog'
 import { RecordingPostProcessingProvider } from '@/contexts/RecordingPostProcessingProvider'
 import { ImportAudioDialog, ImportDropOverlay } from '@/components/ImportAudio'
 import { ImportDialogProvider } from '@/contexts/ImportDialogContext'
@@ -289,7 +288,6 @@ export default function RootLayout({
           </RecordingStateProvider>
         </AnalyticsProvider>
 
-        <RecordingConsentDialog />
         <Toaster position="top-right" offset={16} visibleToasts={2} toastOptions={{ duration: 3500, className: 'spoken-toast' }} />
       </body>
     </html>
